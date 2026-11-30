@@ -15,6 +15,38 @@
 
 /*
  * Class:     io_github_fluss_contrib_rocksdb_WriteBufferManager
+ * Method:    setBufferSize
+ * Signature: (JJ)Z
+ */
+jboolean Java_io_github_fluss_1contrib_rocksdb_WriteBufferManager_setBufferSize(
+    JNIEnv*, jclass, jlong jhandle, jlong jbuffer_size) {
+  auto* write_buffer_manager =
+      reinterpret_cast<std::shared_ptr<ROCKSDB_NAMESPACE::WriteBufferManager>*>(
+          jhandle);
+  // A disabled manager does not track active memtable bytes.
+  if (!write_buffer_manager->get()->enabled()) {
+    return JNI_FALSE;
+  }
+  write_buffer_manager->get()->SetBufferSize(static_cast<size_t>(jbuffer_size));
+  return JNI_TRUE;
+}
+
+/*
+ * Class:     io_github_fluss_contrib_rocksdb_WriteBufferManager
+ * Method:    getReservedCacheBytes
+ * Signature: (J)J
+ */
+jlong Java_io_github_fluss_1contrib_rocksdb_WriteBufferManager_getReservedCacheBytes(
+    JNIEnv*, jclass, jlong jhandle) {
+  auto* write_buffer_manager =
+      reinterpret_cast<std::shared_ptr<ROCKSDB_NAMESPACE::WriteBufferManager>*>(
+          jhandle);
+  return static_cast<jlong>(
+      write_buffer_manager->get()->dummy_entries_in_cache_usage());
+}
+
+/*
+ * Class:     io_github_fluss_contrib_rocksdb_WriteBufferManager
  * Method:    newWriteBufferManager
  * Signature: (JJ)J
  */

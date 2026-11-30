@@ -37,7 +37,9 @@ package io.github.fluss_contrib.rocksdb;
 public class HyperClockCache extends Cache {
   /**
    *
-   * @param capacity The fixed size capacity of the cache
+   * @param capacity initial capacity of the cache in bytes. The native index is sized at
+   *     construction, which can limit effective capacity when growing with {@link
+   * #setCapacity(long)}, including when estimatedEntryCharge is zero.
    * @param estimatedEntryCharge EXPERIMENTAL: the field can be set to 0 to size the table
    *     dynamically and automatically. See C++ Api for more info.
    * @param numShardBits The cache is sharded to 2^numShardBits shards, by hash of the key

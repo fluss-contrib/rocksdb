@@ -1,0 +1,1 @@
+Added Java APIs `Cache.setCapacity(long)`, `WriteBufferManager.setBufferSize(long)`, and `WriteBufferManager.getReservedCacheBytes()` for resizing shared memory budgets and inspecting memtable cache reservations.

@@ -13,6 +13,19 @@
 
 /*
  * Class:     io_github_fluss_contrib_rocksdb_Cache
+ * Method:    setCapacity
+ * Signature: (JJ)V
+ */
+void Java_io_github_fluss_1contrib_rocksdb_Cache_setCapacity(JNIEnv*, jclass,
+                                                             jlong jhandle,
+                                                             jlong jcapacity) {
+  auto* sptr_cache =
+      reinterpret_cast<std::shared_ptr<ROCKSDB_NAMESPACE::Cache>*>(jhandle);
+  sptr_cache->get()->SetCapacity(static_cast<size_t>(jcapacity));
+}
+
+/*
+ * Class:     io_github_fluss_contrib_rocksdb_Cache
  * Method:    getUsage
  * Signature: (J)J
  */

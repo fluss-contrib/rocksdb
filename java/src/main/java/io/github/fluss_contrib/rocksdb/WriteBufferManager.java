@@ -16,7 +16,8 @@ public class WriteBufferManager extends RocksObject {
    *     https://github.com/facebook/rocksdb/wiki/Write-Buffer-Manager</a>
    * for more details on when to use it
    *
-   * @param bufferSizeBytes buffer size(in bytes) to use for native write_buffer_manager
+   * @param bufferSizeBytes buffer size(in bytes) to use for native write_buffer_manager.
+   *     Zero enables cache charging only for the lifetime of this manager.
    * @param cache cache whose memory should be bounded by this write buffer manager
    * @param allowStall if set true, it will enable stalling of writes when memory_usage() exceeds
    *     buffer_size.
@@ -36,6 +37,37 @@ public class WriteBufferManager extends RocksObject {
     return allowStall_;
   }
 
+  /**
+   * Changes the soft memtable memory threshold shared by all databases using this manager, in
+   * bytes. Existing memory is not freed synchronously. Subsequent writes can trigger flushes
+   * according to the new budget and this manager's flush and stall policies.
+   *
+   * @param bufferSizeBytes new memory budget in bytes
+   * @throws IllegalArgumentException if bufferSizeBytes is not positive
+   * @throws IllegalStateException if this manager was constructed with a zero budget
+   */
+  public void setBufferSize(final long bufferSizeBytes) {
+    assert (isOwningHandle());
+    if (bufferSizeBytes <= 0) {
+      throw new IllegalArgumentException("bufferSizeBytes must be positive");
+    }
+    if (!setBufferSize(nativeHandle_, bufferSizeBytes)) {
+      throw new IllegalStateException("Cannot resize a cache-charge-only write buffer manager");
+    }
+  }
+
+  /**
+   * Returns the bytes reserved in the associated cache for this manager's memtables.
+   * Reservations are rounded up and released in batches, so this value can exceed
+   * actual memtable memory usage.
+   *
+   * @return reserved cache bytes
+   */
+  public long getReservedCacheBytes() {
+    assert (isOwningHandle());
+    return getReservedCacheBytes(nativeHandle_);
+  }
+
   private static long newWriteBufferManagerInstance(
       final long bufferSizeBytes, final long cacheHandle, final boolean allowStall) {
     RocksDB.loadLibrary();
@@ -43,6 +75,8 @@ public class WriteBufferManager extends RocksObject {
   }
   private static native long newWriteBufferManager(
       final long bufferSizeBytes, final long cacheHandle, final boolean allowStall);
+  private static native boolean setBufferSize(final long handle, final long bufferSizeBytes);
+  private static native long getReservedCacheBytes(final long handle);
 
   @Override
   protected void disposeInternal(final long handle) {
