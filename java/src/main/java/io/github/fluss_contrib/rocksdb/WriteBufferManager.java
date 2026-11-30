@@ -41,6 +41,7 @@ public class WriteBufferManager extends RocksObject {
    * Changes the soft memtable memory threshold shared by all databases using this manager, in
    * bytes. Existing memory is not freed synchronously. Subsequent writes can trigger flushes
    * according to the new budget and this manager's flush and stall policies.
+   * Callers must serialize calls to this method on the same manager.
    *
    * @param bufferSizeBytes new memory budget in bytes
    * @throws IllegalArgumentException if bufferSizeBytes is not positive
@@ -57,9 +58,9 @@ public class WriteBufferManager extends RocksObject {
   }
 
   /**
-   * Returns the bytes reserved in the associated cache for this manager's memtables.
-   * Reservations are rounded up and released in batches, so this value can exceed
-   * actual memtable memory usage.
+   * Returns the bytes successfully reserved in the associated cache for this manager's memtables.
+   * Rounding and delayed release can make this value exceed actual memtable memory usage.
+   * If the cache rejects a reservation, this value can be lower than actual memtable memory usage.
    *
    * @return reserved cache bytes
    */
