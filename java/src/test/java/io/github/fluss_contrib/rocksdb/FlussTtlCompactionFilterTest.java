@@ -23,7 +23,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.fluss_contrib.rocksdb.FlussTtlCompactionFilter.StateType;
 import io.github.fluss_contrib.rocksdb.FlussTtlCompactionFilter.TimeProvider;
+import java.io.File;
 import java.nio.ByteBuffer;
+import java.util.stream.Collectors;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -154,6 +156,141 @@ public class FlussTtlCompactionFilterTest {
           FlussTtlCompactionFilter.Config.createForList(
               TTL, 0, () -> (list, ttl, currentTimestamp) -> invalidOffset),
           value);
+    }
+  }
+
+  @Test
+  public void tombstoneConfigurationRejectsInvalidDurations() {
+    assertThatThrownBy(() -> FlussTtlCompactionFilter.Config.createForValueWithTombstone(
+        0, 1, 0, Long.MAX_VALUE / 2)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> FlussTtlCompactionFilter.Config.createForValueWithTombstone(
+        1, 0, 0, Long.MAX_VALUE / 2)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> FlussTtlCompactionFilter.Config.createForValueWithTombstone(
+        1, 1, -1, Long.MAX_VALUE / 2)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  public void tombstoneSelectiveCompactionKeepsDeeperVersionHidden() throws Exception {
+    timeProvider.time = 0;
+    try (FlussTtlCompactionFilter.FlussTtlCompactionFilterFactory factory =
+             new FlussTtlCompactionFilter.FlussTtlCompactionFilterFactory(timeProvider);
+         DBOptions dbOptions = new DBOptions().setCreateIfMissing(true);
+         ColumnFamilyOptions cfOptions = new ColumnFamilyOptions().setNumLevels(4)
+             .setLevelCompactionDynamicLevelBytes(false).setDisableAutoCompactions(true)
+             .setCompactionStyle(CompactionStyle.LEVEL).setCompactionFilterFactory(factory);
+         Options options = new Options(dbOptions, cfOptions);
+         FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+      factory.configure(FlussTtlCompactionFilter.Config.createForValueWithTombstone(
+          100, 100, 0, Long.MAX_VALUE / 2));
+      try (RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+        byte[] key = getASCII("key");
+        byte[] direct = getASCII("direct");
+        byte[] old = taggedValue(Long.MAX_VALUE / 2, "old");
+        db.put(key, old);
+        db.put(direct, old);
+        db.flush(flush);
+        compactLevel(db, 0, 3, null);
+        String oldFile = filesAt(db, 3).get(0);
+        assertThat(db.get(key)).isEqualTo(old);
+        byte[] fresh = taggedValue(0, "new");
+        db.put(key, fresh);
+        db.put(direct, taggedValue(-100, "direct-expired"));
+        db.flush(flush);
+        assertThat(db.get(key)).isEqualTo(fresh);
+        timeProvider.time = 100;
+        assertThat(db.get(key)).isEqualTo(fresh);
+        compactLevel(db, 0, 1, oldFile);
+        assertThat(filesAt(db, 3)).containsExactly(oldFile);
+        assertThat(db.get(key)).isEqualTo(timestampedValue(100));
+        assertThat(db.get(direct)).isNull();
+        timeProvider.time = 199;
+        compactLevel(db, 1, 1, oldFile);
+        assertThat(db.get(key)).isEqualTo(timestampedValue(100));
+        timeProvider.time = 50;
+        compactLevel(db, 1, 1, oldFile);
+        assertThat(db.get(key)).isEqualTo(timestampedValue(100));
+        timeProvider.time = 200;
+        compactLevel(db, 1, 2, oldFile);
+        assertThat(filesAt(db, 3)).containsExactly(oldFile);
+        assertThat(db.get(key)).isNull();
+        assertThat(db.getLiveFilesMetaData().stream().filter(f -> f.level() == 2)
+                       .mapToLong(LiveFileMetaData::numDeletions).sum()).isEqualTo(2);
+        compactLevel(db, 2, 3, null);
+        assertThat(filesAt(db, 3)).doesNotContain(oldFile);
+        assertThat(db.get(key)).isNull();
+        assertThat(db.get(direct)).isNull();
+      }
+    }
+  }
+
+  @Test
+  public void tombstoneCompactionPreservesNewerPutAndDelete() throws Exception {
+    timeProvider.time = 100;
+    try (FlussTtlCompactionFilter.FlussTtlCompactionFilterFactory factory =
+             new FlussTtlCompactionFilter.FlussTtlCompactionFilterFactory(timeProvider);
+         DBOptions dbOptions = new DBOptions().setCreateIfMissing(true);
+         ColumnFamilyOptions cfOptions = new ColumnFamilyOptions().setDisableAutoCompactions(true)
+             .setCompactionFilterFactory(factory);
+         Options options = new Options(dbOptions, cfOptions);
+         FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+      factory.configure(FlussTtlCompactionFilter.Config.createForValueWithTombstone(
+          100, 100, 0, Long.MAX_VALUE / 2));
+      try (RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+        byte[] key = getASCII("sequence");
+        db.put(key, taggedValue(0, "expired"));
+        db.flush(flush);
+        byte[] newer = taggedValue(50, "newer");
+        db.put(key, newer);
+        compactLevel(db, 0, 1, null);
+        assertThat(db.get(key)).isEqualTo(newer);
+        db.flush(flush);
+        db.delete(key);
+        compactLevel(db, 0, 1, null);
+        assertThat(db.get(key)).isNull();
+        byte[] reinsert = taggedValue(-10, "later-sequence-earlier-event");
+        db.put(key, reinsert);
+        assertThat(db.get(key)).isEqualTo(reinsert);
+        db.flush(flush);
+        compactLevel(db, 0, 1, null);
+        assertThat(db.get(key)).isEqualTo(timestampedValue(90));
+        db.delete(key);
+        assertThat(db.get(key)).isNull();
+        db.put(key, newer);
+        assertThat(db.get(key)).isEqualTo(newer);
+      }
+    }
+  }
+
+  private static byte[] taggedValue(long timestamp, String payload) {
+    byte[] bytes = getASCII(payload);
+    return ByteBuffer.allocate(10 + bytes.length).putLong(timestamp).put((byte) 1).put((byte) 0)
+        .put(bytes).array();
+  }
+
+  private static List<String> filesAt(RocksDB db, int level) {
+    return db.getLiveFilesMetaData().stream().filter(f -> f.level() == level)
+        .map(f -> new File(f.fileName()).getName()).collect(Collectors.toList());
+  }
+
+  private static void compactLevel(RocksDB db, int inputLevel, int outputLevel,
+      String excludedFile) throws Exception {
+    List<String> selected = filesAt(db, inputLevel);
+    assertThat(selected).isNotEmpty();
+    try (CompactionOptions options = new CompactionOptions();
+         CompactionJobInfo job = new CompactionJobInfo()) {
+      db.compactFiles(options, null, selected, outputLevel, -1, job);
+      List<String> actual = job.inputFiles().stream().map(f -> new File(f).getName())
+          .collect(Collectors.toList());
+      assertThat(actual).containsAll(selected);
+      if (excludedFile != null) {
+        assertThat(actual).doesNotContain(excludedFile);
+      }
+      System.out.println("FIP70 SST L" + inputLevel + "->L" + outputLevel
+          + " selected=" + selected + " actual=" + actual + " output=" + job.outputFiles()
+          + " excluded=" + excludedFile);
+      for (String output : job.outputFiles()) {
+        assertThat(filesAt(db, outputLevel)).contains(new File(output).getName());
+      }
     }
   }
 
@@ -423,7 +560,7 @@ public class FlussTtlCompactionFilterTest {
   }
 
   private static class TestTimeProvider implements TimeProvider {
-    private long time;
+    private volatile long time;
 
     @Override
     public long currentTimestamp() {
