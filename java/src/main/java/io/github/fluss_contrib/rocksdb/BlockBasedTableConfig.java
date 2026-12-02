@@ -4,6 +4,9 @@
 //  (found in the LICENSE.Apache file in the root directory).
 package io.github.fluss_contrib.rocksdb;
 
+import java.util.EnumMap;
+import java.util.Objects;
+
 /**
  * The config for block based table sst format.
  * <p>
@@ -1050,6 +1053,42 @@ public class BlockBasedTableConfig extends TableFormatConfig {
     return this;
   }
 
+  /**
+   * Set whether allocations for a metadata role are charged to this table's block cache.
+   * FALLBACK removes the override and preserves the native default for that role.
+   * The setting applies to readers and builders created by this configuration. It does not
+   * update an already open database. Enabling a charge with no block cache is rejected when
+   * opening the database.
+   * Reservations can exceed the actual allocation because they are rounded in native code.
+   * These overrides are not persisted in OPTIONS files; OptionsUtil loads them as FALLBACK.
+   *
+   * @param role the metadata role
+   * @param decision the charging decision
+   * @return the reference to the current config
+   */
+  public BlockBasedTableConfig setCacheUsageCharged(
+      final CacheEntryRole role, final CacheUsageDecision decision) {
+    Objects.requireNonNull(role, "role");
+    Objects.requireNonNull(decision, "decision");
+    if (decision == CacheUsageDecision.FALLBACK) {
+      cacheUsageCharged.remove(role);
+    } else {
+      cacheUsageCharged.put(role, decision);
+    }
+    return this;
+  }
+
+  /**
+   * Get the charging override for a metadata role.
+   *
+   * @param role the metadata role
+   * @return the charging override, or FALLBACK when none was specified
+   */
+  public CacheUsageDecision cacheUsageCharged(final CacheEntryRole role) {
+    return cacheUsageCharged.getOrDefault(
+        Objects.requireNonNull(role, "role"), CacheUsageDecision.FALLBACK);
+  }
+
   @Override protected long newTableFactoryHandle() {
     final long filterPolicyHandle;
     if (filterPolicy != null) {
@@ -1082,7 +1121,10 @@ public class BlockBasedTableConfig extends TableFormatConfig {
         readAmpBytesPerBit, formatVersion, separateKeyValueInDataBlock, uniformCvThreshold,
         enableIndexCompression, blockAlign, superBlockAlignmentSize,
         superBlockAlignmentSpaceOverheadRatio, indexShortening.getValue(),
-        indexSearchType.getValue(), blockCacheSize, blockCacheNumShardBits);
+        indexSearchType.getValue(), blockCacheSize, blockCacheNumShardBits,
+        cacheUsageCharged(CacheEntryRole.BLOCK_BASED_TABLE_READER).getValue(),
+        cacheUsageCharged(CacheEntryRole.FILE_METADATA).getValue(),
+        cacheUsageCharged(CacheEntryRole.FILTER_CONSTRUCTION).getValue());
   }
 
   private static native long newTableFactoryHandle(final boolean cacheIndexAndFilterBlocks,
@@ -1102,7 +1144,12 @@ public class BlockBasedTableConfig extends TableFormatConfig {
       final long superBlockAlignmentSize, final long superBlockAlignmentSpaceOverheadRatio,
       final byte indexShortening, final byte indexSearchType,
 
-      @Deprecated final long blockCacheSize, @Deprecated final int blockCacheNumShardBits);
+      @Deprecated final long blockCacheSize, @Deprecated final int blockCacheNumShardBits,
+      final byte tableReaderCharged, final byte fileMetadataCharged,
+      final byte filterConstructionCharged);
+
+  private final EnumMap<CacheEntryRole, CacheUsageDecision> cacheUsageCharged =
+      new EnumMap<>(CacheEntryRole.class);
 
   //TODO(AR) flushBlockPolicyFactory
   private boolean cacheIndexAndFilterBlocks;

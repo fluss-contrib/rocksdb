@@ -274,6 +274,8 @@ public class OptionsUtilTest {
             .setBottommostCompressionType(CompressionType.ZSTD_COMPRESSION);
 
     final BlockBasedTableConfig altCFTableConfig = new BlockBasedTableConfig();
+    altCFTableConfig.setCacheUsageCharged(
+        CacheEntryRole.BLOCK_BASED_TABLE_READER, CacheUsageDecision.DISABLED);
     altCFTableConfig.setCacheIndexAndFilterBlocks(true);
     altCFTableConfig.setCacheIndexAndFilterBlocksWithHighPriority(false);
     altCFTableConfig.setPinL0FilterAndIndexBlocksInCache(true);
@@ -343,6 +345,10 @@ public class OptionsUtilTest {
     assertThat(actualTableConfig).isNotNull();
     assertThat(actualTableConfig).isInstanceOf(BlockBasedTableConfig.class);
     final BlockBasedTableConfig actual = (BlockBasedTableConfig) actualTableConfig;
+    // Native cache usage overrides are not serialized in OPTIONS files.
+    for (final CacheEntryRole role : CacheEntryRole.values()) {
+      assertThat(actual.cacheUsageCharged(role)).isEqualTo(CacheUsageDecision.FALLBACK);
+    }
     assertThat(actual.cacheIndexAndFilterBlocks()).isEqualTo(expected.cacheIndexAndFilterBlocks());
     assertThat(actual.cacheIndexAndFilterBlocksWithHighPriority())
         .isEqualTo(expected.cacheIndexAndFilterBlocksWithHighPriority());

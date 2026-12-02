@@ -6,12 +6,14 @@
 package io.github.fluss_contrib.rocksdb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.fail;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.ClassRule;
 import org.junit.Ignore;
@@ -26,6 +28,81 @@ public class BlockBasedTableConfigTest {
       new RocksNativeLibraryResource();
 
   @Rule public TemporaryFolder dbFolder = new TemporaryFolder();
+
+  @Test
+  public void cacheUsageCharged() {
+    final BlockBasedTableConfig config = new BlockBasedTableConfig();
+    for (final CacheEntryRole role : CacheEntryRole.values()) {
+      assertThat(config.cacheUsageCharged(role)).isEqualTo(CacheUsageDecision.FALLBACK);
+      assertThat(config.setCacheUsageCharged(role, CacheUsageDecision.ENABLED)).isSameAs(config);
+      assertThat(config.cacheUsageCharged(role)).isEqualTo(CacheUsageDecision.ENABLED);
+      config.setCacheUsageCharged(role, CacheUsageDecision.DISABLED);
+      assertThat(config.cacheUsageCharged(role)).isEqualTo(CacheUsageDecision.DISABLED);
+      config.setCacheUsageCharged(role, CacheUsageDecision.FALLBACK);
+      assertThat(config.cacheUsageCharged(role)).isEqualTo(CacheUsageDecision.FALLBACK);
+    }
+  }
+
+  @Test
+  public void cacheChargingRequiresBlockCache() throws Exception {
+    assertChargingRequiresCache(CacheEntryRole.BLOCK_BASED_TABLE_READER, "BlockBasedTableReader");
+    assertChargingRequiresCache(CacheEntryRole.FILE_METADATA, "FileMetadata");
+    assertChargingRequiresCache(CacheEntryRole.FILTER_CONSTRUCTION, "FilterConstruction");
+  }
+
+  private void assertChargingRequiresCache(final CacheEntryRole role, final String nativeRole)
+      throws Exception {
+    final BlockBasedTableConfig config =
+        new BlockBasedTableConfig().setNoBlockCache(true).setCacheUsageCharged(
+            role, CacheUsageDecision.ENABLED);
+    try (final Options options =
+             new Options().setCreateIfMissing(true).setTableFormatConfig(config)) {
+      final String path = dbFolder.newFolder().getAbsolutePath();
+      assertThatThrownBy(() -> RocksDB.open(options, path))
+          .isInstanceOf(RocksDBException.class)
+          .hasMessageContaining(nativeRole);
+    }
+  }
+
+  @Test
+  public void metadataCacheCharging() throws Exception {
+    final long reservationSize = 256L * 1024;
+    for (final CacheEntryRole chargedRole : new CacheEntryRole[] {
+             CacheEntryRole.BLOCK_BASED_TABLE_READER, CacheEntryRole.FILE_METADATA}) {
+      try (final Cache cache = new HyperClockCache(16 * 1024 * 1024, 0, -1, false)) {
+        final BlockBasedTableConfig config =
+            new BlockBasedTableConfig().setBlockCache(cache).setCacheIndexAndFilterBlocks(true);
+        for (final CacheEntryRole role : CacheEntryRole.values()) {
+          config.setCacheUsageCharged(role, CacheUsageDecision.DISABLED);
+        }
+        config.setCacheUsageCharged(chargedRole, CacheUsageDecision.ENABLED);
+        try (final Options options = new Options()
+                 .setCreateIfMissing(true)
+                 .setStatsDumpPeriodSec(0)
+                 .setDisableAutoCompactions(true)
+                 .setTableFormatConfig(config);
+            final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+          final long before;
+          try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+            db.put(new byte[] {1}, new byte[1024]);
+            db.flush(flush);
+            assertThat(db.get(new byte[] {1})).isEqualTo(new byte[1024]);
+            // Query the fresh cache only after flush and read have created the charges.
+            final Map<String, String> stats = db.getMapProperty("rocksdb.block-cache-entry-stats");
+            assertThat(Long.parseLong(stats.get("bytes.block-based-table-reader")))
+                .isEqualTo(
+                    chargedRole == CacheEntryRole.BLOCK_BASED_TABLE_READER ? reservationSize : 0);
+            assertThat(Long.parseLong(stats.get("bytes.file-metadata")))
+                .isEqualTo(chargedRole == CacheEntryRole.FILE_METADATA ? reservationSize : 0);
+            before = cache.getPinnedUsage();
+            assertThat(before).isGreaterThanOrEqualTo(reservationSize);
+          }
+          // Avoid the entry-stats cache TTL when observing reservation release.
+          assertThat(cache.getPinnedUsage()).isLessThan(before);
+        }
+      }
+    }
+  }
 
   @Test
   public void cacheIndexAndFilterBlocks() {

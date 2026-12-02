@@ -42,13 +42,35 @@ jlong Java_io_github_fluss_1contrib_rocksdb_PlainTableConfig_newTableFactoryHand
       ROCKSDB_NAMESPACE::NewPlainTableFactory(options));
 }
 
+namespace {
+bool SetCacheUsageCharged(JNIEnv* env, jbyte decision,
+                          ROCKSDB_NAMESPACE::CacheEntryRole role,
+                          ROCKSDB_NAMESPACE::CacheUsageOptions* options) {
+  using Decision = ROCKSDB_NAMESPACE::CacheEntryRoleOptions::Decision;
+  switch (decision) {
+    case 0:  // Java FALLBACK: leave the native default unchanged.
+      return true;
+    case 1:  // Java ENABLED
+      options->options_overrides[role].charged = Decision::kEnabled;
+      return true;
+    case 2:  // Java DISABLED
+      options->options_overrides[role].charged = Decision::kDisabled;
+      return true;
+    default:
+      ROCKSDB_NAMESPACE::IllegalArgumentExceptionJni::ThrowNew(
+          env, "Invalid cache usage charging decision");
+      return false;
+  }
+}
+}  // namespace
+
 /*
  * Class:     io_github_fluss_contrib_rocksdb_BlockBasedTableConfig
  * Method:    newTableFactoryHandle
- * Signature: (ZZZZBBDBZJJJIIIJZZZJZZIIZZJJBBJI)J
+ * Signature: (ZZZZBBDBZJJJIIIJZZZJZZIIZDZZJJBBJIBBB)J
  */
 jlong Java_io_github_fluss_1contrib_rocksdb_BlockBasedTableConfig_newTableFactoryHandle(
-    JNIEnv*, jclass, jboolean jcache_index_and_filter_blocks,
+    JNIEnv* env, jclass, jboolean jcache_index_and_filter_blocks,
     jboolean jcache_index_and_filter_blocks_with_high_priority,
     jboolean jpin_l0_filter_and_index_blocks_in_cache,
     jboolean jpin_top_level_index_and_filter, jbyte jindex_type_value,
@@ -67,8 +89,22 @@ jlong Java_io_github_fluss_1contrib_rocksdb_BlockBasedTableConfig_newTableFactor
     jlong jsuper_block_alignment_size,
     jlong jsuper_block_alignment_space_overhead_ratio, jbyte jindex_shortening,
     jbyte jindex_search_type, jlong jblock_cache_size,
-    jint jblock_cache_num_shard_bits) {
+    jint jblock_cache_num_shard_bits, jbyte jtable_reader_charged,
+    jbyte jfile_metadata_charged, jbyte jfilter_construction_charged) {
   ROCKSDB_NAMESPACE::BlockBasedTableOptions options;
+  if (!SetCacheUsageCharged(
+          env, jtable_reader_charged,
+          ROCKSDB_NAMESPACE::CacheEntryRole::kBlockBasedTableReader,
+          &options.cache_usage_options) ||
+      !SetCacheUsageCharged(env, jfile_metadata_charged,
+                            ROCKSDB_NAMESPACE::CacheEntryRole::kFileMetadata,
+                            &options.cache_usage_options) ||
+      !SetCacheUsageCharged(
+          env, jfilter_construction_charged,
+          ROCKSDB_NAMESPACE::CacheEntryRole::kFilterConstruction,
+          &options.cache_usage_options)) {
+    return 0;
+  }
   options.cache_index_and_filter_blocks =
       static_cast<bool>(jcache_index_and_filter_blocks);
   options.cache_index_and_filter_blocks_with_high_priority =
