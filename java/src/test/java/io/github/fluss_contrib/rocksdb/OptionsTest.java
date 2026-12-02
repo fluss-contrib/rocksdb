@@ -706,14 +706,14 @@ public class OptionsTest {
   @Test
   public void resizeSharedWriteBufferManager() throws Exception {
     try (final Cache cache = new LRUCache(128 * 1024 * 1024);
-        final WriteBufferManager manager = new WriteBufferManager(64 * 1024 * 1024, cache, false);
-        final Options options = new Options()
-            .setCreateIfMissing(true)
-            .setWriteBufferManager(manager)
-            .setWriteBufferSize(64 * 1024 * 1024)
-            .setMaxWriteBufferNumber(8);
-        final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
-        final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+         final WriteBufferManager manager = new WriteBufferManager(64 * 1024 * 1024, cache, false);
+         final Options options = new Options()
+                                     .setCreateIfMissing(true)
+                                     .setWriteBufferManager(manager)
+                                     .setWriteBufferSize(64 * 1024 * 1024)
+                                     .setMaxWriteBufferNumber(8);
+         final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
       for (final RocksDB db : new RocksDB[] {first, second}) {
         db.put(new byte[] {1}, new byte[] {11});
         db.put(new byte[] {2}, new byte[] {22});
@@ -743,14 +743,15 @@ public class OptionsTest {
   @Test
   public void writeBufferManagerReservedCacheBytes() throws Exception {
     try (final Cache cache = new LRUCache(16 * 1024 * 1024);
-        final WriteBufferManager manager = new WriteBufferManager(8 * 1024 * 1024, cache);
-        final Options options = new Options()
-            .setCreateIfMissing(true)
-            .setWriteBufferManager(manager)
-            .setWriteBufferSize(8 * 1024 * 1024)
-            .setArenaBlockSize(4096)
-            .setStatsDumpPeriodSec(0)
-            .setTableFormatConfig(new BlockBasedTableConfig().setBlockCache(cache))) {
+         final WriteBufferManager manager = new WriteBufferManager(8 * 1024 * 1024, cache);
+         final Options options =
+             new Options()
+                 .setCreateIfMissing(true)
+                 .setWriteBufferManager(manager)
+                 .setWriteBufferSize(8 * 1024 * 1024)
+                 .setArenaBlockSize(4096)
+                 .setStatsDumpPeriodSec(0)
+                 .setTableFormatConfig(new BlockBasedTableConfig().setBlockCache(cache))) {
       assertThat(manager.getReservedCacheBytes()).isZero();
       try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
         db.put(new byte[] {1}, new byte[4096]);
@@ -764,7 +765,8 @@ public class OptionsTest {
 
   @Test
   public void cannotResizeCacheChargeOnlyWriteBufferManager() throws Exception {
-    try (final Cache cache = new LRUCache(16 * 1024 * 1024);
+    try (
+        final Cache cache = new LRUCache(16 * 1024 * 1024);
         final WriteBufferManager manager = new WriteBufferManager(0, cache);
         final Options options =
             new Options().setCreateIfMissing(true).setWriteBufferManager(manager).setArenaBlockSize(

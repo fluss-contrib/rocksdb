@@ -77,11 +77,11 @@ public class BlockBasedTableConfigTest {
         }
         config.setCacheUsageCharged(chargedRole, CacheUsageDecision.ENABLED);
         try (final Options options = new Options()
-                 .setCreateIfMissing(true)
-                 .setStatsDumpPeriodSec(0)
-                 .setDisableAutoCompactions(true)
-                 .setTableFormatConfig(config);
-            final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+                                         .setCreateIfMissing(true)
+                                         .setStatsDumpPeriodSec(0)
+                                         .setDisableAutoCompactions(true)
+                                         .setTableFormatConfig(config);
+             final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
           final long before;
           try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
             db.put(new byte[] {1}, new byte[1024]);

@@ -42,11 +42,12 @@ public class HyperClockCacheTest {
     for (final int numShardBits : new int[] {0, 1}) {
       final long smallCapacity = 1024 * 1024;
       try (final Cache cache = new HyperClockCache(16 * smallCapacity, 0, numShardBits, true);
-          final Options options = new Options()
-              .setCreateIfMissing(true)
-              .setCompressionType(CompressionType.NO_COMPRESSION)
-              .setTableFormatConfig(new BlockBasedTableConfig().setBlockCache(cache));
-          final FlushOptions flushOptions = new FlushOptions().setWaitForFlush(true)) {
+           final Options options =
+               new Options()
+                   .setCreateIfMissing(true)
+                   .setCompressionType(CompressionType.NO_COMPRESSION)
+                   .setTableFormatConfig(new BlockBasedTableConfig().setBlockCache(cache));
+           final FlushOptions flushOptions = new FlushOptions().setWaitForFlush(true)) {
         cache.setCapacity(smallCapacity);
         try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
           final byte[] value = new byte[4096];

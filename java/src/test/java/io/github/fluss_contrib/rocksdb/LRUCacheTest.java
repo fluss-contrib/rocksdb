@@ -37,10 +37,10 @@ public class LRUCacheTest {
   @Test
   public void resizeSharedCache() throws Exception {
     try (final Cache cache = new LRUCache(8 * 1024 * 1024);
-        final Options options = new Options().setCreateIfMissing(true).setTableFormatConfig(
-            new BlockBasedTableConfig().setBlockCache(cache));
-        final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
-        final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+         final Options options = new Options().setCreateIfMissing(true).setTableFormatConfig(
+             new BlockBasedTableConfig().setBlockCache(cache));
+         final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
       for (final long capacity : new long[] {1024 * 1024, 16 * 1024 * 1024, 0}) {
         cache.setCapacity(capacity);
         assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(capacity);
