@@ -720,10 +720,6 @@ public class OptionsTest {
         db.put(new byte[] {2}, new byte[] {22});
         assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(2);
       }
-      if (!Environment.is64Bit()) {
-        assertThatThrownBy(() -> manager.setBufferSize(1L << 32))
-            .isInstanceOf(IllegalArgumentException.class);
-      }
       // ceil(2^N / 7): multiplying this budget by seven overflows size_t.
       manager.setBufferSize(Environment.is64Bit() ? 2635249153387078803L : 613566757L);
       for (final RocksDB db : new RocksDB[] {first, second}) {
@@ -749,6 +745,50 @@ public class OptionsTest {
         assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(2);
         assertThat(db.get(new byte[] {4})).isEqualTo(new byte[] {44});
       }
+      if (Environment.is64Bit()) {
+        manager.setBufferSize(1L << 32);
+      } else {
+        manager.setBufferSize(1);
+        assertThatThrownBy(() -> manager.setBufferSize(1L << 32))
+            .isInstanceOf(IllegalArgumentException.class);
+      }
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {5}, new byte[] {55});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table"))
+            .isEqualTo(Environment.is64Bit() ? 3 : 1);
+        assertThat(db.get(new byte[] {5})).isEqualTo(new byte[] {55});
+      }
+    }
+  }
+
+  @Test
+  public void shrinkingWriteBufferManagerCanStallAnotherDatabase() throws Exception {
+    try (final Cache cache = new LRUCache(32 * 1024 * 1024);
+         final WriteBufferManager manager = new WriteBufferManager(64 * 1024 * 1024, cache, true);
+         final Options options = new Options()
+                                     .setCreateIfMissing(true)
+                                     .setArenaBlockSize(4096)
+                                     .setWriteBufferSize(64 * 1024 * 1024)
+                                     .setWriteBufferManager(manager);
+         final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final WriteOptions noSlowdown = new WriteOptions().setNoSlowdown(true);
+         final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+      for (int i = 0; i < 20; ++i) {
+        first.put(new byte[] {(byte) i}, new byte[4096]);
+      }
+      manager.setBufferSize(32 * 1024);
+      try {
+        second.put(noSlowdown, new byte[] {1}, new byte[] {11});
+        throw new AssertionError("Expected shared write buffer manager to stall writes");
+      } catch (final RocksDBException expected) {
+        assertThat(expected.getStatus().getCode()).isEqualTo(Status.Code.Incomplete);
+      }
+      assertThat(first.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(20);
+      assertThat(second.getLongProperty("rocksdb.num-entries-active-mem-table")).isZero();
+      first.flush(flush);
+      second.put(noSlowdown, new byte[] {1}, new byte[] {11});
+      assertThat(second.get(new byte[] {1})).isEqualTo(new byte[] {11});
     }
   }
 

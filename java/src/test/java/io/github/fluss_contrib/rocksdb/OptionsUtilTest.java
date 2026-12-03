@@ -5,14 +5,14 @@
 
 package io.github.fluss_contrib.rocksdb;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.*;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
-
-import java.util.*;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 public class OptionsUtilTest {
   @ClassRule
@@ -160,6 +160,80 @@ public class OptionsUtilTest {
         return cfDescs;
       }
     });
+  }
+
+  @Test
+  public void loadingOptionsPreservesExistingDescriptors() throws RocksDBException {
+    final String dbPath = dbFolder.getRoot().getAbsolutePath();
+    final byte[] key = new byte[] {1};
+    try (final Options options = new Options().setCreateIfMissing(true);
+         final RocksDB db = RocksDB.open(options, dbPath);
+         final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+      db.put(key, key);
+      db.flush(flush);
+    }
+    for (final boolean latest : new boolean[] {true, false}) {
+      try (final ConfigOptions configOptions = new ConfigOptions();
+           final DBOptions dbOptions = new DBOptions();
+           final Cache cache = new LRUCache(128 * 1024, 0, true);
+           final ColumnFamilyOptions existingOptions = new ColumnFamilyOptions()) {
+        final BlockBasedTableConfig existingConfig =
+            new BlockBasedTableConfig()
+                .setBlockCache(cache)
+                .setCacheUsageCharged(CacheEntryRole.FILE_METADATA, CacheUsageDecision.ENABLED)
+                .setCacheUsageCharged(
+                    CacheEntryRole.BLOCK_BASED_TABLE_READER, CacheUsageDecision.DISABLED);
+        existingOptions.setTableFormatConfig(existingConfig);
+        final ColumnFamilyDescriptor existing =
+            new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, existingOptions);
+        final List<ColumnFamilyDescriptor> descriptors = new ArrayList<>();
+        descriptors.add(existing);
+        try {
+          if (latest) {
+            OptionsUtil.loadLatestOptions(configOptions, dbPath, dbOptions, descriptors);
+          } else {
+            OptionsUtil.loadOptionsFromFile(configOptions,
+                dbPath + "/" + OptionsUtil.getLatestOptionsFileName(dbPath, Env.getDefault()),
+                dbOptions, descriptors);
+          }
+          assertThat(descriptors).hasSize(2);
+          assertThat(descriptors.get(0)).isSameAs(existing);
+          assertThat(existing.getOptions()).isSameAs(existingOptions);
+          assertThat(existingOptions.tableFormatConfig()).isSameAs(existingConfig);
+          for (final CacheEntryRole role : CacheEntryRole.values()) {
+            assertThat(existingConfig.cacheUsageCharged(role))
+                .isEqualTo(role == CacheEntryRole.FILE_METADATA ? CacheUsageDecision.ENABLED
+                        : role == CacheEntryRole.BLOCK_BASED_TABLE_READER
+                        ? CacheUsageDecision.DISABLED
+                        : CacheUsageDecision.FALLBACK);
+          }
+          final BlockBasedTableConfig loaded =
+              (BlockBasedTableConfig) descriptors.get(1).getOptions().tableFormatConfig();
+          for (final CacheEntryRole role : CacheEntryRole.values()) {
+            assertThat(loaded.cacheUsageCharged(role)).isEqualTo(CacheUsageDecision.FALLBACK);
+          }
+          // The existing native factory and a reinstalled Java configuration must agree.
+          try (final Options reopen = new Options(dbOptions, existingOptions)) {
+            assertThatThrownBy(() -> RocksDB.open(reopen, dbPath))
+                .isInstanceOf(RocksDBException.class)
+                .hasMessageContaining("Can't allocate FileMetadata");
+            reopen.setTableFormatConfig(existingOptions.tableFormatConfig());
+            assertThatThrownBy(() -> RocksDB.open(reopen, dbPath))
+                .isInstanceOf(RocksDBException.class)
+                .hasMessageContaining("Can't allocate FileMetadata");
+            reopen.setTableFormatConfig(existingConfig.setCacheUsageCharged(
+                CacheEntryRole.FILE_METADATA, CacheUsageDecision.DISABLED));
+            try (final RocksDB db = RocksDB.open(reopen, dbPath)) {
+              assertThat(db.get(key)).isEqualTo(key);
+            }
+          }
+        } finally {
+          for (int i = 1; i < descriptors.size(); ++i) {
+            descriptors.get(i).getOptions().close();
+          }
+        }
+      }
+    }
   }
 
   @Test

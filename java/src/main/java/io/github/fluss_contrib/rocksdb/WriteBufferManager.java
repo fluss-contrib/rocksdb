@@ -41,7 +41,14 @@ public class WriteBufferManager extends RocksObject {
    * Changes the soft memtable memory threshold shared by all databases using this manager, in
    * bytes. Existing memory is not freed synchronously. Subsequent writes can trigger flushes
    * according to the new budget and this manager's flush and stall policies.
-   * Callers must serialize calls to this method on the same manager.
+   * <p>If {@code allowStall} is enabled, shrinking the budget below aggregate memory usage can
+   * stall writes to any database sharing this manager. A write only schedules flushes in its own
+   * database; it does not flush another database's memtables. If the memory belongs to an idle
+   * database, explicitly flushing that database may be needed to let memory usage drop and resume
+   * writes. Raising the budget above memory usage can also clear the stall. Writes with
+   * {@link WriteOptions#setNoSlowdown(boolean) noSlowdown} fail with a {@link RocksDBException}
+   * whose status code is {@link Status.Code#Incomplete} instead of waiting for a stall to clear.
+   * <p>Callers must serialize calls to this method on the same manager.
    *
    * @param bufferSizeBytes new memory budget in bytes
    * @throws IllegalArgumentException if bufferSizeBytes is not positive or exceeds the native

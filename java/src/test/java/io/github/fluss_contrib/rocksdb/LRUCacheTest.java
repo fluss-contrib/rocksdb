@@ -48,11 +48,17 @@ public class LRUCacheTest {
         assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(capacity);
       }
       assertThatThrownBy(() -> cache.setCapacity(-1)).isInstanceOf(IllegalArgumentException.class);
-      if (!Environment.is64Bit()) {
+      if (Environment.is64Bit()) {
+        cache.setCapacity(1L << 32);
+        assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1L << 32);
+        assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1L << 32);
+      } else {
+        cache.setCapacity(1024 * 1024);
         assertThatThrownBy(() -> cache.setCapacity(1L << 32))
             .isInstanceOf(IllegalArgumentException.class);
+        assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1024 * 1024);
+        assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1024 * 1024);
       }
-      assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isZero();
     }
   }
 }
