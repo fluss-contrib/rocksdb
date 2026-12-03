@@ -1058,14 +1058,15 @@ public class BlockBasedTableConfig extends TableFormatConfig {
    * FALLBACK removes the override and preserves the native default for that role.
    * <p>The overrides are captured when this configuration is installed with
    * {@link Options#setTableFormatConfig(TableFormatConfig)} or
-   * {@link ColumnFamilyOptions#setTableFormatConfig(TableFormatConfig)}. After changing an
-   * override, install the configuration again to affect subsequent database opens. Changing
-   * this configuration does not update an already open database.
+   * {@link ColumnFamilyOptions#setTableFormatConfig(TableFormatConfig)}. Reinstall the
+   * configuration after changing an override to use it when opening a database or
+   * {@link RocksDB#createColumnFamily(ColumnFamilyDescriptor) creating a column family}.
+   * Existing column families retain their installed table factory.
    * <p>Without an explicit {@link #setBlockCache(Cache) block cache}, RocksJava creates an LRU
    * cache using {@link #setBlockCacheSize(long)} (8 MiB by default). Block caching is disabled by
    * {@link #setNoBlockCache(boolean) setNoBlockCache(true)}, or by a negative block cache size
-   * when no explicit cache is supplied. Enabling a charge while block caching is disabled is
-   * rejected when opening the database.
+   * when no explicit cache is supplied. Enable charging only when block caching is enabled.
+   * Database open rejects enabled charging with block caching disabled.
    * <p>With a strict capacity limit, table-reader or file-metadata reservations can fail with
    * {@link Status.SubCode#MemoryLimit}, causing database opens or reads to fail.
    * Filter-construction charging applies to Bloom filters with format version 5 or later and Ribbon

@@ -51,6 +51,7 @@ public class WriteBufferManager extends RocksObject {
    * <p>Callers must serialize calls to this method on the same manager.
    *
    * @param bufferSizeBytes new memory budget in bytes
+   *
    * @throws IllegalArgumentException if bufferSizeBytes is not positive or exceeds SIZE_MAX / 7,
    *     preventing overflow when native code calculates the mutable memtable limit. The maximum
    *     is 613566756 bytes on 32-bit platforms and 2635249153387078802 bytes on 64-bit platforms.
