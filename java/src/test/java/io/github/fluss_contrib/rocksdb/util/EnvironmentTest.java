@@ -240,6 +240,15 @@ public class EnvironmentTest {
   }
 
   @Test
+  public void linuxS390x() {
+    setEnvironmentClassFields("Linux", "s390x");
+    assertThat(Environment.isS390x()).isTrue();
+    assertThat(Environment.is64Bit()).isTrue();
+    assertThat(Environment.getJniLibraryFileName("rocksdb"))
+        .isEqualTo("librocksdbjni-linux-s390x.so");
+  }
+
+  @Test
   public void resolveIsMuslLibc() {
     setEnvironmentClassField(MUSL_LIBC_FIELD_NAME, null);
     setEnvironmentClassFields("win", "anyarch");
