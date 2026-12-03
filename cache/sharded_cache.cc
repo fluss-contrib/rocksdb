@@ -67,7 +67,7 @@ ShardedCacheBase::ShardedCacheBase(const ShardedCacheOptions& opts)
 
 size_t ShardedCacheBase::ComputePerShardCapacity(size_t capacity) const {
   uint32_t num_shards = GetNumShards();
-  return (capacity + (num_shards - 1)) / num_shards;
+  return capacity / num_shards + (capacity % num_shards != 0);
 }
 
 size_t ShardedCacheBase::GetPerShardCapacity() const {

@@ -44,7 +44,8 @@ public class WriteBufferManager extends RocksObject {
    * Callers must serialize calls to this method on the same manager.
    *
    * @param bufferSizeBytes new memory budget in bytes
-   * @throws IllegalArgumentException if bufferSizeBytes is not positive
+   * @throws IllegalArgumentException if bufferSizeBytes is not positive or exceeds the native
+   *     platform's size_t range (2^32 - 1 bytes on 32-bit platforms)
    * @throws IllegalStateException if this manager was constructed with a zero budget
    */
   public void setBufferSize(final long bufferSizeBytes) {

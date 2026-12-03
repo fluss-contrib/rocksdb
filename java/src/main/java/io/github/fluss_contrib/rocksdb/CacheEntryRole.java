@@ -4,7 +4,7 @@
 // (found in the LICENSE.Apache file in the root directory).
 package io.github.fluss_contrib.rocksdb;
 
-/** Metadata allocations that can be charged to a block cache. */
+/** Selected allocation roles supported by block-cache charging configuration. */
 public enum CacheEntryRole {
   /** Memory owned by block-based table readers. */
   BLOCK_BASED_TABLE_READER,

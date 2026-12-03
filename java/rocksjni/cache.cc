@@ -10,15 +10,22 @@
 
 #include "include/io_github_fluss_contrib_rocksdb_Cache.h"
 #include "rocksdb/advanced_cache.h"
+#include "rocksjni/portal.h"
 
 /*
  * Class:     io_github_fluss_contrib_rocksdb_Cache
  * Method:    setCapacity
  * Signature: (JJ)V
  */
-void Java_io_github_fluss_1contrib_rocksdb_Cache_setCapacity(JNIEnv*, jclass,
+void Java_io_github_fluss_1contrib_rocksdb_Cache_setCapacity(JNIEnv* env,
+                                                             jclass,
                                                              jlong jhandle,
                                                              jlong jcapacity) {
+  auto s = ROCKSDB_NAMESPACE::JniUtil::check_if_jlong_fits_size_t(jcapacity);
+  if (!s.ok()) {
+    ROCKSDB_NAMESPACE::IllegalArgumentExceptionJni::ThrowNew(env, s);
+    return;
+  }
   auto* sptr_cache =
       reinterpret_cast<std::shared_ptr<ROCKSDB_NAMESPACE::Cache>*>(jhandle);
   sptr_cache->get()->SetCapacity(static_cast<size_t>(jcapacity));

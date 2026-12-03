@@ -8,6 +8,7 @@ package io.github.fluss_contrib.rocksdb;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.fluss_contrib.rocksdb.util.Environment;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
@@ -47,6 +48,10 @@ public class LRUCacheTest {
         assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(capacity);
       }
       assertThatThrownBy(() -> cache.setCapacity(-1)).isInstanceOf(IllegalArgumentException.class);
+      if (!Environment.is64Bit()) {
+        assertThatThrownBy(() -> cache.setCapacity(1L << 32))
+            .isInstanceOf(IllegalArgumentException.class);
+      }
       assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isZero();
     }
   }

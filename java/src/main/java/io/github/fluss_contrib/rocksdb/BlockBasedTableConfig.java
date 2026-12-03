@@ -1056,10 +1056,21 @@ public class BlockBasedTableConfig extends TableFormatConfig {
   /**
    * Set whether allocations for a metadata role are charged to this table's block cache.
    * FALLBACK removes the override and preserves the native default for that role.
-   * The setting applies to readers and builders created by this configuration. It does not
-   * update an already open database. Enabling a charge with no block cache is rejected when
-   * opening the database.
-   * Reservations can exceed the actual allocation because they are rounded in native code.
+   * <p>The overrides are captured when this configuration is installed with
+   * {@link Options#setTableFormatConfig(TableFormatConfig)} or
+   * {@link ColumnFamilyOptions#setTableFormatConfig(TableFormatConfig)}. After changing an
+   * override, install the configuration again to affect subsequent database opens. Changing
+   * this configuration does not update an already open database.
+   * <p>Enabling a charge with {@link #setNoBlockCache(boolean) setNoBlockCache(true)} is
+   * rejected when opening the database. Without an explicit cache, RocksDB uses its default
+   * block cache unless block caching is disabled.
+   * <p>With a strict capacity limit, table-reader or file-metadata reservations can fail with
+   * {@link Status.SubCode#MemoryLimit}, causing database opens or reads to fail.
+   * Filter-construction charging applies to Bloom filters with format version 5 or later and Ribbon
+   * filters; Ribbon construction can fall back to Bloom when its temporary reservation exceeds the
+   * available cache capacity. Reservations can exceed the actual allocation because they are
+   * rounded in native code.
+   * <p>
    * These overrides are not persisted in OPTIONS files; OptionsUtil loads them as FALLBACK.
    *
    * @param role the metadata role

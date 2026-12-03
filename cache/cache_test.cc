@@ -12,6 +12,7 @@
 #include <forward_list>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -692,6 +693,14 @@ TEST_P(CacheTest, SetCapacity) {
   for (int i = 5; i < 10; i++) {
     cache.Release(handles[i]);
   }
+
+  // Rounding up each shard's capacity must not overflow at the native limit.
+  SharedCache sharded_cache{NewCache(1024, 2, true)};
+  sharded_cache.get()->SetCapacity(std::numeric_limits<size_t>::max());
+  TypedHandle* handle = nullptr;
+  ASSERT_OK(sharded_cache.Insert(EncodeKey(1), new Value(1), 1, &handle));
+  ASSERT_NE(nullptr, handle);
+  sharded_cache.Release(handle);
 
   // Make sure this doesn't crash or upset ASAN/valgrind
   cache.get()->DisownData();

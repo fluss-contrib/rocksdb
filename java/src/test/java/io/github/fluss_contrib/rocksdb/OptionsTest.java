@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.*;
 
 import io.github.fluss_contrib.rocksdb.test.RemoveEmptyValueCompactionFilterFactory;
+import io.github.fluss_contrib.rocksdb.util.Environment;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -718,6 +719,17 @@ public class OptionsTest {
         db.put(new byte[] {1}, new byte[] {11});
         db.put(new byte[] {2}, new byte[] {22});
         assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(2);
+      }
+      if (!Environment.is64Bit()) {
+        assertThatThrownBy(() -> manager.setBufferSize(1L << 32))
+            .isInstanceOf(IllegalArgumentException.class);
+      }
+      // ceil(2^N / 7): multiplying this budget by seven overflows size_t.
+      manager.setBufferSize(Environment.is64Bit() ? 2635249153387078803L : 613566757L);
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {0}, new byte[] {0});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(3);
+        assertThat(db.get(new byte[] {0})).isEqualTo(new byte[] {0});
       }
       assertThatThrownBy(() -> manager.setBufferSize(0))
           .isInstanceOf(IllegalArgumentException.class);

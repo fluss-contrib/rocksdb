@@ -12,6 +12,7 @@
 #include "include/io_github_fluss_contrib_rocksdb_WriteBufferManager.h"
 #include "rocksdb/cache.h"
 #include "rocksjni/cplusplus_to_java_convert.h"
+#include "rocksjni/portal.h"
 
 /*
  * Class:     io_github_fluss_contrib_rocksdb_WriteBufferManager
@@ -19,7 +20,12 @@
  * Signature: (JJ)Z
  */
 jboolean Java_io_github_fluss_1contrib_rocksdb_WriteBufferManager_setBufferSize(
-    JNIEnv*, jclass, jlong jhandle, jlong jbuffer_size) {
+    JNIEnv* env, jclass, jlong jhandle, jlong jbuffer_size) {
+  auto s = ROCKSDB_NAMESPACE::JniUtil::check_if_jlong_fits_size_t(jbuffer_size);
+  if (!s.ok()) {
+    ROCKSDB_NAMESPACE::IllegalArgumentExceptionJni::ThrowNew(env, s);
+    return JNI_FALSE;
+  }
   auto* write_buffer_manager =
       reinterpret_cast<std::shared_ptr<ROCKSDB_NAMESPACE::WriteBufferManager>*>(
           jhandle);

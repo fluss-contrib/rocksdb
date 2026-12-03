@@ -66,7 +66,6 @@ public class BlockBasedTableConfigTest {
 
   @Test
   public void metadataCacheCharging() throws Exception {
-    final long reservationSize = 256L * 1024;
     for (final CacheEntryRole chargedRole : new CacheEntryRole[] {
              CacheEntryRole.BLOCK_BASED_TABLE_READER, CacheEntryRole.FILE_METADATA}) {
       try (final Cache cache = new HyperClockCache(16 * 1024 * 1024, 0, -1, false)) {
@@ -83,22 +82,29 @@ public class BlockBasedTableConfigTest {
                                          .setTableFormatConfig(config);
              final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
           final long before;
+          final long roleCharge;
           try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
             db.put(new byte[] {1}, new byte[1024]);
             db.flush(flush);
             assertThat(db.get(new byte[] {1})).isEqualTo(new byte[1024]);
             // Query the fresh cache only after flush and read have created the charges.
             final Map<String, String> stats = db.getMapProperty("rocksdb.block-cache-entry-stats");
-            assertThat(Long.parseLong(stats.get("bytes.block-based-table-reader")))
-                .isEqualTo(
-                    chargedRole == CacheEntryRole.BLOCK_BASED_TABLE_READER ? reservationSize : 0);
-            assertThat(Long.parseLong(stats.get("bytes.file-metadata")))
-                .isEqualTo(chargedRole == CacheEntryRole.FILE_METADATA ? reservationSize : 0);
+            final long readerCharge = Long.parseLong(stats.get("bytes.block-based-table-reader"));
+            final long metadataCharge = Long.parseLong(stats.get("bytes.file-metadata"));
+            if (chargedRole == CacheEntryRole.BLOCK_BASED_TABLE_READER) {
+              assertThat(readerCharge).isGreaterThan(0);
+              assertThat(metadataCharge).isZero();
+              roleCharge = readerCharge;
+            } else {
+              assertThat(metadataCharge).isGreaterThan(0);
+              assertThat(readerCharge).isZero();
+              roleCharge = metadataCharge;
+            }
             before = cache.getPinnedUsage();
-            assertThat(before).isGreaterThanOrEqualTo(reservationSize);
+            assertThat(before).isGreaterThanOrEqualTo(roleCharge);
           }
           // Avoid the entry-stats cache TTL when observing reservation release.
-          assertThat(cache.getPinnedUsage()).isLessThan(before);
+          assertThat(before - cache.getPinnedUsage()).isGreaterThanOrEqualTo(roleCharge);
         }
       }
     }
