@@ -4,6 +4,20 @@ This changelog summarizes engine, Java/JNI API, and runtime compatibility
 changes in published Fluss releases. For changes inherited from RocksDB, see
 the upstream [HISTORY.md](https://github.com/facebook/rocksdb/blob/main/HISTORY.md).
 
+## [v11.8.1-fluss-6] - 2026-12-03
+
+Based on upstream RocksDB
+[v11.8.1](https://github.com/facebook/rocksdb/releases/tag/v11.8.1).
+
+### Added
+
+- Resize a shared cache and adjust a shared write-buffer manager's flush
+  threshold while databases are open. RocksJava also exposes the bytes that
+  the manager has reserved in the cache.
+- Configure per-role block-cache charging in RocksJava for table readers,
+  SST file metadata, and filter construction
+  ([#47](https://github.com/fluss-contrib/rocksdb/pull/47)).
+
 ## [v11.8.1-fluss-5] - 2026-10-30
 
 Based on upstream RocksDB
@@ -67,6 +81,7 @@ Based on upstream RocksDB
   Java/JNI API and failure-safe filtering behavior
   ([#14](https://github.com/fluss-contrib/rocksdb/pull/14)).
 
+[v11.8.1-fluss-6]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-6
 [v11.8.1-fluss-5]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-5
 [v11.8.1-fluss-4]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-4
 [v11.8.1-fluss-3]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-3

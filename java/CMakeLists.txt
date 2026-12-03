@@ -130,6 +130,8 @@ set(JAVA_MAIN_CLASSES
   src/main/java/io/github/fluss_contrib/rocksdb/BuiltinComparator.java
   src/main/java/io/github/fluss_contrib/rocksdb/ByteBufferGetStatus.java
   src/main/java/io/github/fluss_contrib/rocksdb/Cache.java
+  src/main/java/io/github/fluss_contrib/rocksdb/CacheEntryRole.java
+  src/main/java/io/github/fluss_contrib/rocksdb/CacheUsageDecision.java
   src/main/java/io/github/fluss_contrib/rocksdb/CassandraCompactionFilter.java
   src/main/java/io/github/fluss_contrib/rocksdb/CassandraValueMergeOperator.java
   src/main/java/io/github/fluss_contrib/rocksdb/Checkpoint.java

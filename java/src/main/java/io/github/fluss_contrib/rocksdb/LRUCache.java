@@ -9,24 +9,23 @@ package io.github.fluss_contrib.rocksdb;
  * Least Recently Used Cache
  */
 public class LRUCache extends Cache {
-
   /**
-   * Create a new cache with a fixed size capacity
+   * Create a new cache with the given initial capacity.
    *
-   * @param capacity The fixed size capacity of the cache
+   * @param capacity The initial cache capacity in bytes
    */
   public LRUCache(final long capacity) {
     this(capacity, -1, false, 0.0, 0.0);
   }
 
   /**
-   * Create a new cache with a fixed size capacity. The cache is sharded
+   * Create a new cache with the given initial capacity. The cache is sharded
    * to 2^numShardBits shards, by hash of the key. The total capacity
    * is divided and evenly assigned to each shard.
    * numShardBits = -1 means it is automatically determined: every shard
    * will be at least 512KB and number of shard bits will not exceed 6.
    *
-   * @param capacity The fixed size capacity of the cache
+   * @param capacity The initial cache capacity in bytes
    * @param numShardBits The cache is sharded to 2^numShardBits shards,
    *     by hash of the key
    */
@@ -35,14 +34,14 @@ public class LRUCache extends Cache {
   }
 
   /**
-   * Create a new cache with a fixed size capacity. The cache is sharded
+   * Create a new cache with the given initial capacity. The cache is sharded
    * to 2^numShardBits shards, by hash of the key. The total capacity
    * is divided and evenly assigned to each shard. If strictCapacityLimit
    * is set, insert to the cache will fail when cache is full.
    * numShardBits = -1 means it is automatically determined: every shard
    * will be at least 512KB and number of shard bits will not exceed 6.
    *
-   * @param capacity The fixed size capacity of the cache
+   * @param capacity The initial cache capacity in bytes
    * @param numShardBits The cache is sharded to 2^numShardBits shards,
    *     by hash of the key
    * @param strictCapacityLimit insert to the cache will fail when cache is full
@@ -53,7 +52,7 @@ public class LRUCache extends Cache {
   }
 
   /**
-   * Create a new cache with a fixed size capacity. The cache is sharded
+   * Create a new cache with the given initial capacity. The cache is sharded
    * to 2^numShardBits shards, by hash of the key. The total capacity
    * is divided and evenly assigned to each shard. If strictCapacityLimit
    * is set, insert to the cache will fail when cache is full. User can also
@@ -62,7 +61,7 @@ public class LRUCache extends Cache {
    * numShardBits = -1 means it is automatically determined: every shard
    * will be at least 512KB and number of shard bits will not exceed 6.
    *
-   * @param capacity The fixed size capacity of the cache
+   * @param capacity The initial cache capacity in bytes
    * @param numShardBits The cache is sharded to 2^numShardBits shards,
    *     by hash of the key
    * @param strictCapacityLimit insert to the cache will fail when cache is full
@@ -75,7 +74,7 @@ public class LRUCache extends Cache {
   }
 
   /**
-   * Create a new cache with a fixed size capacity. The cache is sharded
+   * Create a new cache with the given initial capacity. The cache is sharded
    * to 2^numShardBits shards, by hash of the key. The total capacity
    * is divided and evenly assigned to each shard. If strictCapacityLimit
    * is set, insert to the cache will fail when cache is full. User can also
@@ -84,7 +83,7 @@ public class LRUCache extends Cache {
    * numShardBits = -1 means it is automatically determined: every shard
    * will be at least 512KB and number of shard bits will not exceed 6.
    *
-   * @param capacity The fixed size capacity of the cache
+   * @param capacity The initial cache capacity in bytes
    * @param numShardBits The cache is sharded to 2^numShardBits shards,
    *     by hash of the key
    * @param strictCapacityLimit insert to the cache will fail when cache is full

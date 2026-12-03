@@ -7397,6 +7397,23 @@ class IndexShorteningModeJni {
   }
 };
 
+// The portal class for io.github.fluss_contrib.rocksdb.CacheUsageDecision
+class CacheUsageDecisionJni {
+ public:
+  static ROCKSDB_NAMESPACE::CacheEntryRoleOptions::Decision
+  toCppCacheUsageDecision(jbyte jdecision) {
+    using Decision = ROCKSDB_NAMESPACE::CacheEntryRoleOptions::Decision;
+    switch (jdecision) {
+      case 0x1:
+        return Decision::kEnabled;
+      case 0x2:
+        return Decision::kDisabled;
+      default:
+        return Decision::kFallback;
+    }
+  }
+};
+
 // The portal class for io.github.fluss_contrib.rocksdb.Priority
 class PriorityJni {
  public:

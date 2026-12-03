@@ -145,7 +145,7 @@ public class Environment {
   }
 
   public static boolean is64Bit() {
-    if (ARCH.contains(SPARCV9)) {
+    if (ARCH.contains(SPARCV9) || isS390x()) {
       return true;
     }
     return (ARCH.indexOf("64") > 0);

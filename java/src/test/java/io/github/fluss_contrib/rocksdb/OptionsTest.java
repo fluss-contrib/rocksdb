@@ -6,16 +6,21 @@
 package io.github.fluss_contrib.rocksdb;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.*;
 
 import io.github.fluss_contrib.rocksdb.test.RemoveEmptyValueCompactionFilterFactory;
+import io.github.fluss_contrib.rocksdb.util.Environment;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.ClassRule;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class OptionsTest {
+  @Rule public TemporaryFolder dbFolder = new TemporaryFolder();
 
   @ClassRule
   public static final RocksNativeLibraryResource ROCKS_NATIVE_LIBRARY_RESOURCE =
@@ -696,6 +701,141 @@ public class OptionsTest {
       opt.setWriteBufferManager(writeBufferManager);
       assertThat(opt.writeBufferManager()).isEqualTo(writeBufferManager);
       assertThat(opt.writeBufferManager().allowStall()).isEqualTo(true);
+    }
+  }
+
+  @Test
+  public void resizeSharedWriteBufferManager() throws Exception {
+    try (final Cache cache = new LRUCache(128 * 1024 * 1024);
+         final WriteBufferManager manager = new WriteBufferManager(64 * 1024 * 1024, cache, false);
+         final Options options = new Options()
+                                     .setCreateIfMissing(true)
+                                     .setWriteBufferManager(manager)
+                                     .setWriteBufferSize(64 * 1024 * 1024)
+                                     .setMaxWriteBufferNumber(8);
+         final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {1}, new byte[] {11});
+        db.put(new byte[] {2}, new byte[] {22});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(2);
+      }
+      final long maxBufferSize = Environment.is64Bit() ? 2635249153387078802L : 613566756L;
+      manager.setBufferSize(maxBufferSize);
+      assertThatThrownBy(() -> manager.setBufferSize(maxBufferSize + 1))
+          .isInstanceOf(IllegalArgumentException.class);
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {0}, new byte[] {0});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(3);
+        assertThat(db.get(new byte[] {0})).isEqualTo(new byte[] {0});
+      }
+      assertThatThrownBy(() -> manager.setBufferSize(0))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> manager.setBufferSize(-1))
+          .isInstanceOf(IllegalArgumentException.class);
+      manager.setBufferSize(1);
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {3}, new byte[] {33});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(1);
+        for (int i = 1; i <= 3; ++i) {
+          assertThat(db.get(new byte[] {(byte) i})).isEqualTo(new byte[] {(byte) (11 * i)});
+        }
+      }
+      manager.setBufferSize(64 * 1024 * 1024);
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {4}, new byte[] {44});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(2);
+        assertThat(db.get(new byte[] {4})).isEqualTo(new byte[] {44});
+      }
+      if (Environment.is64Bit()) {
+        manager.setBufferSize(1L << 32);
+      } else {
+        manager.setBufferSize(1);
+        assertThatThrownBy(() -> manager.setBufferSize(1L << 32))
+            .isInstanceOf(IllegalArgumentException.class);
+      }
+      for (final RocksDB db : new RocksDB[] {first, second}) {
+        db.put(new byte[] {5}, new byte[] {55});
+        assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table"))
+            .isEqualTo(Environment.is64Bit() ? 3 : 1);
+        assertThat(db.get(new byte[] {5})).isEqualTo(new byte[] {55});
+      }
+    }
+  }
+
+  @Test
+  public void shrinkingWriteBufferManagerCanStallAnotherDatabase() throws Exception {
+    try (final Cache cache = new LRUCache(32 * 1024 * 1024);
+         final WriteBufferManager manager = new WriteBufferManager(64 * 1024 * 1024, cache, true);
+         final Options options = new Options()
+                                     .setCreateIfMissing(true)
+                                     .setArenaBlockSize(4096)
+                                     .setWriteBufferSize(64 * 1024 * 1024)
+                                     .setWriteBufferManager(manager);
+         final RocksDB first = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final RocksDB second = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath());
+         final WriteOptions noSlowdown = new WriteOptions().setNoSlowdown(true);
+         final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+      for (int i = 0; i < 20; ++i) {
+        first.put(new byte[] {(byte) i}, new byte[4096]);
+      }
+      manager.setBufferSize(32 * 1024);
+      try {
+        second.put(noSlowdown, new byte[] {1}, new byte[] {11});
+        throw new AssertionError("Expected shared write buffer manager to stall writes");
+      } catch (final RocksDBException expected) {
+        assertThat(expected.getStatus().getCode()).isEqualTo(Status.Code.Incomplete);
+      }
+      assertThat(first.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(20);
+      assertThat(second.getLongProperty("rocksdb.num-entries-active-mem-table")).isZero();
+      first.flush(flush);
+      second.put(noSlowdown, new byte[] {1}, new byte[] {11});
+      assertThat(second.get(new byte[] {1})).isEqualTo(new byte[] {11});
+    }
+  }
+
+  @Test
+  public void writeBufferManagerReservedCacheBytes() throws Exception {
+    try (final Cache cache = new LRUCache(16 * 1024 * 1024);
+         final WriteBufferManager manager = new WriteBufferManager(8 * 1024 * 1024, cache);
+         final Options options =
+             new Options()
+                 .setCreateIfMissing(true)
+                 .setWriteBufferManager(manager)
+                 .setWriteBufferSize(8 * 1024 * 1024)
+                 .setArenaBlockSize(4096)
+                 .setStatsDumpPeriodSec(0)
+                 .setTableFormatConfig(new BlockBasedTableConfig().setBlockCache(cache))) {
+      assertThat(manager.getReservedCacheBytes()).isZero();
+      try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+        db.put(new byte[] {1}, new byte[4096]);
+        final long reserved = manager.getReservedCacheBytes();
+        assertThat(reserved).isGreaterThan(db.getLongProperty("rocksdb.cur-size-all-mem-tables"));
+        assertThat(db.getMapProperty("rocksdb.block-cache-entry-stats").get("bytes.write-buffer"))
+            .isEqualTo(Long.toString(reserved));
+      }
+    }
+  }
+
+  @Test
+  public void cannotResizeCacheChargeOnlyWriteBufferManager() throws Exception {
+    try (
+        final Cache cache = new LRUCache(16 * 1024 * 1024);
+        final WriteBufferManager manager = new WriteBufferManager(0, cache);
+        final Options options =
+            new Options().setCreateIfMissing(true).setWriteBufferManager(manager).setArenaBlockSize(
+                4096)) {
+      try (final RocksDB db = RocksDB.open(options, dbFolder.newFolder().getAbsolutePath())) {
+        final byte[] value = new byte[4096];
+        db.put(new byte[] {1}, value);
+        assertThat(db.get(new byte[] {1})).isEqualTo(value);
+        assertThat(manager.getReservedCacheBytes()).isGreaterThan(0);
+        assertThatThrownBy(() -> manager.setBufferSize(8 * 1024 * 1024))
+            .isInstanceOf(IllegalStateException.class);
+        db.put(new byte[] {2}, value);
+        assertThat(db.get(new byte[] {2})).isEqualTo(value);
+        assertThat(manager.getReservedCacheBytes()).isGreaterThan(0);
+      }
     }
   }
 
