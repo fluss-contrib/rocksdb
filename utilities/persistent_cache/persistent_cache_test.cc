@@ -311,15 +311,14 @@ void PersistentCacheDBTest::RunTest(
     BlockBasedTableOptions table_options;
     table_options.cache_index_and_filter_blocks = true;
 
+    const size_t size_max = std::numeric_limits<size_t>::max();
+
     switch (iter) {
       case 0:
         // page cache, block cache, no-compressed cache
         pcache = new_pcache(/*is_compressed=*/true);
         table_options.persistent_cache = pcache;
-        // Force repeated reads through the persistent cache instead of the
-        // block cache.
-        table_options.block_cache = NewLRUCache(
-            0, /*num_shard_bits=*/-1, /*strict_capacity_limit=*/false);
+        table_options.block_cache = NewLRUCache(size_max);
         options.table_factory.reset(NewBlockBasedTableFactory(table_options));
         break;
       case 1:

@@ -53,11 +53,14 @@ public class LRUCacheTest {
         assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1L << 32);
         assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1L << 32);
       } else {
-        cache.setCapacity(1024 * 1024);
+        final long maxCapacity = (1L << 32) - (1 << 19);
+        cache.setCapacity(maxCapacity);
+        assertThatThrownBy(() -> cache.setCapacity(maxCapacity + 1))
+            .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> cache.setCapacity(1L << 32))
             .isInstanceOf(IllegalArgumentException.class);
-        assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1024 * 1024);
-        assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(1024 * 1024);
+        assertThat(first.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(maxCapacity);
+        assertThat(second.getLongProperty("rocksdb.block-cache-capacity")).isEqualTo(maxCapacity);
       }
     }
   }

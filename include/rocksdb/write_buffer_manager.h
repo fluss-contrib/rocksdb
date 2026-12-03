@@ -85,7 +85,7 @@ class WriteBufferManager final {
   void SetBufferSize(size_t new_size) {
     assert(new_size > 0);
     buffer_size_.store(new_size, std::memory_order_relaxed);
-    mutable_limit_.store(MutableLimit(new_size), std::memory_order_relaxed);
+    mutable_limit_.store(new_size * 7 / 8, std::memory_order_relaxed);
     // Check if stall is active and can be ended.
     MaybeEndWriteStall();
   }
@@ -160,10 +160,6 @@ class WriteBufferManager final {
   void RemoveDBFromQueue(StallInterface* wbm_stall);
 
  private:
-  static size_t MutableLimit(size_t buffer_size) {
-    return buffer_size / 8 * 7 + buffer_size % 8 * 7 / 8;
-  }
-
   std::atomic<size_t> buffer_size_;
   std::atomic<size_t> mutable_limit_;
   std::atomic<size_t> memory_used_;

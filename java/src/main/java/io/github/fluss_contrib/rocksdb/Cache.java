@@ -16,8 +16,9 @@ public abstract class Cache extends RocksObject {
    * A zero capacity is allowed. Cache implementation limits still apply when growing capacity.
    *
    * @param capacityBytes new capacity in bytes
-   * @throws IllegalArgumentException if capacityBytes is negative or exceeds the native
-   *     platform's size_t range (2^32 - 1 bytes on 32-bit platforms)
+   * @throws IllegalArgumentException if capacityBytes is negative or exceeds
+   *     SIZE_MAX - (2^19 - 1), reserving space for native shard rounding. On 32-bit platforms,
+   *     the maximum is 2^32 - 2^19 bytes; on 64-bit platforms all nonnegative long values fit.
    */
   public void setCapacity(final long capacityBytes) {
     assert (isOwningHandle());

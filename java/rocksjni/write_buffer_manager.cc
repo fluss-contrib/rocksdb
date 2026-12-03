@@ -8,6 +8,7 @@
 #include <jni.h>
 
 #include <cassert>
+#include <limits>
 
 #include "include/io_github_fluss_contrib_rocksdb_WriteBufferManager.h"
 #include "rocksdb/cache.h"
@@ -24,6 +25,14 @@ jboolean Java_io_github_fluss_1contrib_rocksdb_WriteBufferManager_setBufferSize(
   auto s = ROCKSDB_NAMESPACE::JniUtil::check_if_jlong_fits_size_t(jbuffer_size);
   if (!s.ok()) {
     ROCKSDB_NAMESPACE::IllegalArgumentExceptionJni::ThrowNew(env, s);
+    return JNI_FALSE;
+  }
+  // SetBufferSize computes the mutable limit as new_size * 7 / 8.
+  if (static_cast<size_t>(jbuffer_size) >
+      std::numeric_limits<size_t>::max() / 7) {
+    ROCKSDB_NAMESPACE::IllegalArgumentExceptionJni::ThrowNew(
+        env, ROCKSDB_NAMESPACE::Status::InvalidArgument(
+                 "buffer size exceeds SIZE_MAX / 7"));
     return JNI_FALSE;
   }
   auto* write_buffer_manager =

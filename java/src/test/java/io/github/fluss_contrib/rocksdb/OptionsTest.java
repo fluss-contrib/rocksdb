@@ -720,8 +720,10 @@ public class OptionsTest {
         db.put(new byte[] {2}, new byte[] {22});
         assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(2);
       }
-      // ceil(2^N / 7): multiplying this budget by seven overflows size_t.
-      manager.setBufferSize(Environment.is64Bit() ? 2635249153387078803L : 613566757L);
+      final long maxBufferSize = Environment.is64Bit() ? 2635249153387078802L : 613566756L;
+      manager.setBufferSize(maxBufferSize);
+      assertThatThrownBy(() -> manager.setBufferSize(maxBufferSize + 1))
+          .isInstanceOf(IllegalArgumentException.class);
       for (final RocksDB db : new RocksDB[] {first, second}) {
         db.put(new byte[] {0}, new byte[] {0});
         assertThat(db.getLongProperty("rocksdb.num-entries-active-mem-table")).isEqualTo(3);
