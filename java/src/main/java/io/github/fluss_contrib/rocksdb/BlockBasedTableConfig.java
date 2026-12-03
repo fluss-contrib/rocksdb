@@ -4,6 +4,9 @@
 //  (found in the LICENSE.Apache file in the root directory).
 package io.github.fluss_contrib.rocksdb;
 
+import java.util.EnumMap;
+import java.util.Objects;
+
 /**
  * The config for block based table sst format.
  * <p>
@@ -1050,6 +1053,56 @@ public class BlockBasedTableConfig extends TableFormatConfig {
     return this;
   }
 
+  /**
+   * Set whether allocations for a metadata role are charged to this table's block cache.
+   * FALLBACK removes the override and preserves the native default for that role.
+   * <p>The overrides are captured when this configuration is installed with
+   * {@link Options#setTableFormatConfig(TableFormatConfig)} or
+   * {@link ColumnFamilyOptions#setTableFormatConfig(TableFormatConfig)}. Reinstall the
+   * configuration after changing an override to use it when opening a database or
+   * {@link RocksDB#createColumnFamily(ColumnFamilyDescriptor) creating a column family}.
+   * Existing column families retain their installed table factory.
+   * <p>Without an explicit {@link #setBlockCache(Cache) block cache}, RocksJava creates an LRU
+   * cache using {@link #setBlockCacheSize(long)} (8 MiB by default). Block caching is disabled by
+   * {@link #setNoBlockCache(boolean) setNoBlockCache(true)}, or by a negative block cache size
+   * when no explicit cache is supplied. Enable charging only when block caching is enabled.
+   * Database open rejects enabled charging with block caching disabled.
+   * <p>With a strict capacity limit, table-reader or file-metadata reservations can fail with
+   * {@link Status.SubCode#MemoryLimit}, causing database opens or reads to fail.
+   * Filter-construction charging applies to Bloom filters with format version 5 or later and Ribbon
+   * filters; Ribbon construction can fall back to Bloom when its temporary reservation exceeds the
+   * available cache capacity. Reservations can exceed the actual allocation because they are
+   * rounded in native code.
+   * <p>
+   * These overrides are not persisted in OPTIONS files; OptionsUtil loads them as FALLBACK.
+   *
+   * @param role the metadata role
+   * @param decision the charging decision
+   * @return the reference to the current config
+   */
+  public BlockBasedTableConfig setCacheUsageCharged(
+      final CacheEntryRole role, final CacheUsageDecision decision) {
+    Objects.requireNonNull(role, "role");
+    Objects.requireNonNull(decision, "decision");
+    if (decision == CacheUsageDecision.FALLBACK) {
+      cacheUsageCharged.remove(role);
+    } else {
+      cacheUsageCharged.put(role, decision);
+    }
+    return this;
+  }
+
+  /**
+   * Get the charging override for a metadata role.
+   *
+   * @param role the metadata role
+   * @return the charging override, or FALLBACK when none was specified
+   */
+  public CacheUsageDecision cacheUsageCharged(final CacheEntryRole role) {
+    return cacheUsageCharged.getOrDefault(
+        Objects.requireNonNull(role, "role"), CacheUsageDecision.FALLBACK);
+  }
+
   @Override protected long newTableFactoryHandle() {
     final long filterPolicyHandle;
     if (filterPolicy != null) {
@@ -1082,7 +1135,10 @@ public class BlockBasedTableConfig extends TableFormatConfig {
         readAmpBytesPerBit, formatVersion, separateKeyValueInDataBlock, uniformCvThreshold,
         enableIndexCompression, blockAlign, superBlockAlignmentSize,
         superBlockAlignmentSpaceOverheadRatio, indexShortening.getValue(),
-        indexSearchType.getValue(), blockCacheSize, blockCacheNumShardBits);
+        indexSearchType.getValue(), blockCacheSize, blockCacheNumShardBits,
+        cacheUsageCharged(CacheEntryRole.BLOCK_BASED_TABLE_READER).getValue(),
+        cacheUsageCharged(CacheEntryRole.FILE_METADATA).getValue(),
+        cacheUsageCharged(CacheEntryRole.FILTER_CONSTRUCTION).getValue());
   }
 
   private static native long newTableFactoryHandle(final boolean cacheIndexAndFilterBlocks,
@@ -1102,7 +1158,12 @@ public class BlockBasedTableConfig extends TableFormatConfig {
       final long superBlockAlignmentSize, final long superBlockAlignmentSpaceOverheadRatio,
       final byte indexShortening, final byte indexSearchType,
 
-      @Deprecated final long blockCacheSize, @Deprecated final int blockCacheNumShardBits);
+      @Deprecated final long blockCacheSize, @Deprecated final int blockCacheNumShardBits,
+      final byte tableReaderCharged, final byte fileMetadataCharged,
+      final byte filterConstructionCharged);
+
+  private final EnumMap<CacheEntryRole, CacheUsageDecision> cacheUsageCharged =
+      new EnumMap<>(CacheEntryRole.class);
 
   //TODO(AR) flushBlockPolicyFactory
   private boolean cacheIndexAndFilterBlocks;

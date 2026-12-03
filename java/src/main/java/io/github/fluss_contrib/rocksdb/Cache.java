@@ -11,6 +11,25 @@ public abstract class Cache extends RocksObject {
   }
 
   /**
+   * Changes the capacity of this cache, shared by all databases using it, in bytes.
+   * Reducing capacity may evict entries; pinned entries can delay reclamation.
+   * A zero capacity is allowed. Cache implementation limits still apply when growing capacity.
+   *
+   * @param capacityBytes new capacity in bytes
+   *
+   * @throws IllegalArgumentException if capacityBytes is negative or exceeds
+   *     SIZE_MAX - (2^19 - 1), reserving space for native shard rounding. On 32-bit platforms,
+   *     the maximum is 2^32 - 2^19 bytes; on 64-bit platforms all nonnegative long values fit.
+   */
+  public void setCapacity(final long capacityBytes) {
+    assert (isOwningHandle());
+    if (capacityBytes < 0) {
+      throw new IllegalArgumentException("capacityBytes must not be negative");
+    }
+    setCapacity(nativeHandle_, capacityBytes);
+  }
+
+  /**
    * Returns the memory size for the entries
    * residing in cache.
    *
@@ -34,6 +53,7 @@ public abstract class Cache extends RocksObject {
     return getPinnedUsage(this.nativeHandle_);
   }
 
+  private static native void setCapacity(final long handle, final long capacityBytes);
   private static native long getUsage(final long handle);
   private static native long getPinnedUsage(final long handle);
 }

@@ -34,6 +34,10 @@ public class OptionsUtil {
    * casting the return value of TableFactoroy::GetOptions() to
    * BlockBasedTableOptions and making necessary changes.
    *
+   * <p>Loaded descriptors are appended to the list; existing descriptors and their table format
+   * configurations are unchanged. Cache usage charging overrides are not persisted in OPTIONS
+   * files, so loaded configurations use {@link CacheUsageDecision#FALLBACK}.
+   *
    * @param dbPath the path to the RocksDB.
    * @param configOptions {@link io.github.fluss_contrib.rocksdb.ConfigOptions} instance.
    * @param dbOptions {@link io.github.fluss_contrib.rocksdb.DBOptions} instance. This will be
@@ -46,14 +50,19 @@ public class OptionsUtil {
   public static void loadLatestOptions(final ConfigOptions configOptions, final String dbPath,
       final DBOptions dbOptions, final List<ColumnFamilyDescriptor> cfDescs)
       throws RocksDBException {
+    final int firstLoadedDescriptor = cfDescs.size();
     loadLatestOptions(configOptions.nativeHandle_, dbPath, dbOptions.nativeHandle_, cfDescs);
-    loadTableFormatConfig(cfDescs);
+    loadTableFormatConfig(cfDescs.subList(firstLoadedDescriptor, cfDescs.size()));
   }
 
   /**
    * Similar to LoadLatestOptions, this function constructs the DBOptions
    * and ColumnFamilyDescriptors based on the specified RocksDB Options file.
    * See LoadLatestOptions above.
+   *
+   * <p>Loaded descriptors are appended to the list; existing descriptors and their table format
+   * configurations are unchanged. Cache usage charging overrides are not persisted in OPTIONS
+   * files, so loaded configurations use {@link CacheUsageDecision#FALLBACK}.
    *
    * @param optionsFileName the RocksDB options file path.
    * @param configOptions {@link io.github.fluss_contrib.rocksdb.ConfigOptions} instance.
@@ -67,9 +76,10 @@ public class OptionsUtil {
   public static void loadOptionsFromFile(final ConfigOptions configOptions,
       final String optionsFileName, final DBOptions dbOptions,
       final List<ColumnFamilyDescriptor> cfDescs) throws RocksDBException {
+    final int firstLoadedDescriptor = cfDescs.size();
     loadOptionsFromFile(
         configOptions.nativeHandle_, optionsFileName, dbOptions.nativeHandle_, cfDescs);
-    loadTableFormatConfig(cfDescs);
+    loadTableFormatConfig(cfDescs.subList(firstLoadedDescriptor, cfDescs.size()));
   }
 
   /**
