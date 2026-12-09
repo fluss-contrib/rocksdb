@@ -341,6 +341,59 @@ TEST(FlussListStateTtlFailureSafetyTest,
             KREMOVE);
 }
 
+TEST(FlussValueTombstoneTest, BoundariesAndEncoding) {
+  auto holder = std::make_shared<FlussTtlCompactionFilter::ConfigHolder>();
+  ASSERT_TRUE(
+      holder->Configure(std::make_unique<FlussTtlCompactionFilter::Config>(
+          VALUE, 0, 50, 0, nullptr, 1, JAVA_MAX_LONG / 2)));
+  FlussTtlCompactionFilter candidate(holder,
+                                     std::make_unique<TestTimeProvider>());
+  auto decide_value = [&](int64_t timestamp, int64_t now, size_t length,
+                          CompactionFilter::ValueType type = KVALUE) {
+    SetTimestamp(timestamp);
+    time = now;
+    new_list.clear();
+    return candidate.FilterV2(0, key, type, Slice(data, length), &new_list,
+                              &stub);
+  };
+  EXPECT_EQ(decide_value(-100, -51, 10), KKEEP);
+  EXPECT_EQ(decide_value(-100, -50, 10), KCHANGE);
+  EXPECT_EQ(new_list, std::string("\xff\xff\xff\xff\xff\xff\xff\xce", 8));
+  EXPECT_EQ(decide_value(-100, -49, 10), KREMOVE);
+  EXPECT_EQ(decide_value(-50, -100, 8), KKEEP);
+  EXPECT_EQ(decide_value(-50, -50, 8), KKEEP);
+  EXPECT_EQ(decide_value(-50, -49, 8), KREMOVE);
+  EXPECT_EQ(decide_value(JAVA_MAX_LONG / 2, JAVA_MAX_LONG, 10), KKEEP);
+  EXPECT_EQ(decide_value(JAVA_MAX_LONG / 2, JAVA_MAX_LONG, 8), KREMOVE);
+  EXPECT_EQ(decide_value(JAVA_MAX_LONG - 49, JAVA_MAX_LONG, 10), KKEEP);
+  EXPECT_EQ(decide_value(JAVA_MAX_LONG - 51, JAVA_MAX_LONG - 1, 10), KCHANGE);
+  EXPECT_EQ(decide_value(JAVA_MAX_LONG - 51, JAVA_MAX_LONG, 10), KREMOVE);
+  EXPECT_EQ(decide_value(JAVA_MIN_LONG, JAVA_MIN_LONG + 50, 10), KCHANGE);
+  for (size_t length : {size_t{0}, size_t{1}, size_t{7}, size_t{9}}) {
+    EXPECT_EQ(decide_value(0, 1000, length), KKEEP);
+  }
+  EXPECT_EQ(decide_value(0, 1000, 10, KMERGE), KKEEP);
+  EXPECT_EQ(decide_value(0, 1000, 10, KBLOB), KKEEP);
+}
+
+TEST(FlussValueTombstoneTest, RetentionSaturation) {
+  auto holder = std::make_shared<FlussTtlCompactionFilter::ConfigHolder>();
+  ASSERT_TRUE(
+      holder->Configure(std::make_unique<FlussTtlCompactionFilter::Config>(
+          VALUE, 0, 1, 0, nullptr, 100, JAVA_MAX_LONG / 2)));
+  FlussTtlCompactionFilter candidate(holder,
+                                     std::make_unique<TestTimeProvider>());
+  SetTimestamp(JAVA_MAX_LONG - 50);
+  time = JAVA_MAX_LONG - 1;
+  EXPECT_EQ(
+      candidate.FilterV2(0, key, KVALUE, Slice(data, 10), &new_list, &stub),
+      KCHANGE);
+  time = JAVA_MAX_LONG;
+  EXPECT_EQ(
+      candidate.FilterV2(0, key, KVALUE, Slice(data, 10), &new_list, &stub),
+      KREMOVE);
+}
+
 }  // namespace fluss
 }  // namespace ROCKSDB_NAMESPACE
 
