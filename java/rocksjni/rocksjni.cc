@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -30,9 +31,42 @@
 #include "rocksjni/kv_helper.h"
 #include "rocksjni/portal.h"
 
+#if defined(OS_LINUX) && defined(ROCKSDB_IOURING_PRESENT)
+#include "env/io_posix.h"
+#endif
+
 #ifdef min
 #undef min
 #endif
+
+static std::atomic<bool> g_rocksdb_java_io_uring_enabled{false};
+
+extern "C" bool RocksDbIOUringEnable() {
+  return g_rocksdb_java_io_uring_enabled.load(std::memory_order_relaxed);
+}
+
+void Java_io_github_fluss_1contrib_rocksdb_RocksDB_setIoUringEnabledJni(
+    JNIEnv*, jclass, jboolean enabled) {
+  g_rocksdb_java_io_uring_enabled.store(enabled == JNI_TRUE,
+                                        std::memory_order_relaxed);
+}
+
+jboolean Java_io_github_fluss_1contrib_rocksdb_RocksDB_isIoUringEnabledJni(
+    JNIEnv*, jclass) {
+  return RocksDbIOUringEnable();
+}
+
+jboolean Java_io_github_fluss_1contrib_rocksdb_RocksDB_isIoUringSupportedJni(
+    JNIEnv*, jclass) {
+#if defined(OS_LINUX) && defined(ROCKSDB_IOURING_PRESENT)
+  auto* ring = ROCKSDB_NAMESPACE::CreateIOUring();
+  if (ring != nullptr) {
+    ROCKSDB_NAMESPACE::DeleteIOUring(ring);
+    return JNI_TRUE;
+  }
+#endif
+  return JNI_FALSE;
+}
 
 jlong rocksdb_open_helper(
     JNIEnv* env, jlong jopt_handle, jstring jdb_path,

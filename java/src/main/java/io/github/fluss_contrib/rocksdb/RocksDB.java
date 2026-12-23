@@ -77,10 +77,7 @@ public class RocksDB extends RocksObject {
             e);
       }
 
-      final int encodedVersion = version();
-      version = Version.fromEncodedVersion(encodedVersion);
-
-      libraryLoaded.set(LibraryState.LOADED);
+      finishLibraryLoad();
       return;
     }
 
@@ -132,14 +129,51 @@ public class RocksDB extends RocksObject {
         throw err;
       }
 
-      final int encodedVersion = version();
-      version = Version.fromEncodedVersion(encodedVersion);
-
-      libraryLoaded.set(LibraryState.LOADED);
+      finishLibraryLoad();
       return;
     }
 
     waitForLibraryToBeLoaded();
+  }
+
+  private static void finishLibraryLoad() {
+    version = Version.fromEncodedVersion(version());
+    if (Boolean.parseBoolean(System.getenv("ROCKSDB_IO_URING_ENABLED"))) {
+      setIoUringEnabled(true);
+    }
+    libraryLoaded.set(LibraryState.LOADED);
+  }
+
+  /**
+   * Enables or disables io_uring for the process. The default is disabled unless
+   * {@code ROCKSDB_IO_URING_ENABLED=true} when the library is loaded.
+   * Set this after {@link #loadLibrary()} and before opening databases, since
+   * already open files retain their original setting. Enabling io_uring does
+   * not require kernel support; reads can fall back to synchronous I/O.
+   *
+   * @param enabled whether to request io_uring for new files
+   */
+  public static void setIoUringEnabled(final boolean enabled) {
+    setIoUringEnabledJni(enabled);
+  }
+
+  /**
+   * Returns the process-wide setting, independently of runtime support.
+   *
+   * @return true if io_uring has been requested
+   */
+  public static boolean isIoUringEnabled() {
+    return isIoUringEnabledJni();
+  }
+
+  /**
+   * Probes io_uring by creating and releasing a ring on the calling thread,
+   * even when io_uring is disabled. This does not change the process setting.
+   *
+   * @return true if this Linux build can create a ring on this thread
+   */
+  public static boolean isIoUringSupported() {
+    return isIoUringSupportedJni();
   }
 
   private static void waitForLibraryToBeLoaded() {
@@ -5102,6 +5136,9 @@ public class RocksDB extends RocksObject {
       throws RocksDBException;
 
   private static native int version();
+  private static native void setIoUringEnabledJni(final boolean enabled);
+  private static native boolean isIoUringEnabledJni();
+  private static native boolean isIoUringSupportedJni();
 
   protected DBOptionsInterface<?> options_;
   private static Version version;

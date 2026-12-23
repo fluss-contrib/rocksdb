@@ -358,6 +358,7 @@ set(JAVA_TEST_CLASSES
   src/test/java/io/github/fluss_contrib/rocksdb/ImportColumnFamilyTest.java
   src/test/java/io/github/fluss_contrib/rocksdb/InfoLogLevelTest.java
   src/test/java/io/github/fluss_contrib/rocksdb/IngestExternalFileOptionsTest.java
+  src/test/java/io/github/fluss_contrib/rocksdb/IoUringTest.java
   src/test/java/io/github/fluss_contrib/rocksdb/KeyExistsTest.java
   src/test/java/io/github/fluss_contrib/rocksdb/KeyMayExistTest.java
   src/test/java/io/github/fluss_contrib/rocksdb/LRUCacheTest.java
@@ -479,6 +480,7 @@ set(JAVA_TEST_RUNNING_CLASSES
   io.github.fluss_contrib.rocksdb.ImportColumnFamilyTest
   io.github.fluss_contrib.rocksdb.InfoLogLevelTest
   io.github.fluss_contrib.rocksdb.IngestExternalFileOptionsTest
+  io.github.fluss_contrib.rocksdb.IoUringTest
   io.github.fluss_contrib.rocksdb.KeyExistsTest
   io.github.fluss_contrib.rocksdb.KeyMayExistTest
   io.github.fluss_contrib.rocksdb.LRUCacheTest

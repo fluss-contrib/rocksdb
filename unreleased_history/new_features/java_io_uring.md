@@ -1,0 +1,1 @@
+RocksJava now bundles liburing in static Linux builds. Use `RocksDB.isIoUringSupported()` to probe support and `RocksDB.setIoUringEnabled(true)` or `ROCKSDB_IO_URING_ENABLED=true` to opt in before opening a database.
