@@ -904,10 +904,12 @@ IOStatus PosixRandomAccessFile::MultiRead(FSReadRequest* reqs, size_t num_reqs,
 #if defined(ROCKSDB_IOURING_PRESENT)
   struct io_uring* iu = nullptr;
   if (thread_local_multi_read_io_urings_) {
+    static thread_local bool io_uring_init_attempted = false;
     iu = static_cast<struct io_uring*>(
         thread_local_multi_read_io_urings_->Get());
-    if (iu == nullptr) {
+    if (iu == nullptr && !io_uring_init_attempted) {
       iu = CreateIOUring();
+      io_uring_init_attempted = true;
       if (iu != nullptr) {
         thread_local_multi_read_io_urings_->Reset(iu);
       }

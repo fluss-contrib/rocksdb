@@ -1940,17 +1940,6 @@ TEST_F(EnvPosixTest, SupportedOpsNoAsyncIOOnIOUringInitFailure) {
   // Verify that SupportedOps does not advertise kAsyncIO when CreateIOUring
   // fails on the calling thread.
   auto fs = FileSystem::Default();
-  int64_t supported_ops = 0;
-
-  // Check baseline on the current thread.
-  fs->SupportedOps(supported_ops);
-  bool baseline_has_async =
-      (supported_ops & (1 << FSSupportedOps::kAsyncIO)) != 0;
-
-  if (!baseline_has_async) {
-    // Platform doesn't support io_uring at all, nothing to test.
-    return;
-  }
 
   // Simulate CreateIOUring failure by nullifying the returned pointer.
   // Count how many times CreateIOUring is invoked to verify caching.

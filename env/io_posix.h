@@ -397,10 +397,12 @@ inline void DeleteIOUring(void* p) {
 
 inline struct io_uring* CreateIOUring() {
   struct io_uring* new_io_uring = new struct io_uring;
-  unsigned int flags = 0;
-  flags |= IORING_SETUP_SINGLE_ISSUER;
-  flags |= IORING_SETUP_DEFER_TASKRUN;
+  const unsigned int flags =
+      IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN;
   int ret = io_uring_queue_init(kIoUringDepth, new_io_uring, flags);
+  if (ret == -EINVAL) {
+    ret = io_uring_queue_init(kIoUringDepth, new_io_uring, 0);
+  }
   if (ret) {
     fprintf(stdout, "CreateIOUring failed: %s (errno=%d), thread=%lu\n",
             errnoStr(-ret).c_str(), -ret,

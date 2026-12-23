@@ -1379,12 +1379,10 @@ class PosixFileSystem : public FileSystem {
   void SupportedOps(int64_t& supported_ops) override {
     supported_ops = 0;
 #if defined(ROCKSDB_IOURING_PRESENT)
-    if (IsIOUringEnabled() && thread_local_async_read_io_urings_) {
+    if (IsIOUringEnabled()) {
       // Eagerly initialize the thread-local io_uring instance to verify that
       // io_uring actually works on the calling thread before advertising
-      // kAsyncIO support. CreateIOUring() can fail per-thread even when the
-      // constructor's one-time probe on the main thread succeeded (e.g. due to
-      // kernel resource limits or flag incompatibilities).
+      // kAsyncIO support.
       static thread_local bool io_uring_init_attempted = false;
       struct io_uring* iu = static_cast<struct io_uring*>(
           thread_local_async_read_io_urings_->Get());
@@ -1472,14 +1470,8 @@ PosixFileSystem::PosixFileSystem()
       page_size_(getpagesize()),
       allow_non_owner_access_(true) {
 #if defined(ROCKSDB_IOURING_PRESENT)
-  // Test whether IOUring is supported with the same flags that ReadAsync and
-  // MultiRead will use at runtime.
-  struct io_uring* new_io_uring = CreateIOUring();
-  if (new_io_uring != nullptr) {
-    thread_local_async_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
-    thread_local_multi_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
-    DeleteIOUring(new_io_uring);
-  }
+  thread_local_async_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
+  thread_local_multi_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
 #endif
 }
 
