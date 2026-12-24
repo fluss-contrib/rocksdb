@@ -58,19 +58,20 @@ public class RocksDB extends RocksObject {
 
     if (libraryLoaded.compareAndSet(LibraryState.NOT_LOADED,
         LibraryState.LOADING)) {
-      final String tmpDir = System.getenv("ROCKSDB_SHAREDLIB_DIR");
-      // loading possibly necessary libraries.
-      for (final CompressionType compressionType : CompressionType.values()) {
-        try {
-          if (compressionType.getLibraryName() != null) {
-            System.loadLibrary(compressionType.getLibraryName());
-          }
-        } catch (final UnsatisfiedLinkError e) {
-          // since it may be optional, we ignore its loading failure here.
-        }
-      }
       try {
+        final String tmpDir = System.getenv("ROCKSDB_SHAREDLIB_DIR");
+        // loading possibly necessary libraries.
+        for (final CompressionType compressionType : CompressionType.values()) {
+          try {
+            if (compressionType.getLibraryName() != null) {
+              System.loadLibrary(compressionType.getLibraryName());
+            }
+          } catch (final UnsatisfiedLinkError e) {
+            // since it may be optional, we ignore its loading failure here.
+          }
+        }
         NativeLibraryLoader.getInstance().loadLibrary(tmpDir);
+        finishLibraryLoad();
       } catch (final IOException e) {
         libraryLoaded.set(LibraryState.NOT_LOADED);
         throw new RuntimeException("Unable to load the RocksDB shared library",
@@ -80,7 +81,6 @@ public class RocksDB extends RocksObject {
         throw e;
       }
 
-      finishLibraryLoad();
       return;
     }
 
@@ -102,37 +102,42 @@ public class RocksDB extends RocksObject {
 
     if (libraryLoaded.compareAndSet(LibraryState.NOT_LOADED,
         LibraryState.LOADING)) {
-      for (final CompressionType compressionType : CompressionType.values()) {
-        if (compressionType.equals(CompressionType.NO_COMPRESSION)) {
-          continue;
-        }
-        for (final String path : paths) {
-          try {
-            System.load(path + "/" + Environment.getSharedLibraryFileName(
-                compressionType.getLibraryName()));
-            break;
-          } catch (final UnsatisfiedLinkError e) {
-            // since they are optional, we ignore loading fails.
+      try {
+        for (final CompressionType compressionType : CompressionType.values()) {
+          if (compressionType.equals(CompressionType.NO_COMPRESSION)) {
+            continue;
+          }
+          for (final String path : paths) {
+            try {
+              System.load(path + "/"
+                  + Environment.getSharedLibraryFileName(compressionType.getLibraryName()));
+              break;
+            } catch (final UnsatisfiedLinkError e) {
+              // since they are optional, we ignore loading fails.
+            }
           }
         }
-      }
-      boolean success = false;
-      UnsatisfiedLinkError err = null;
-      for (final String path : paths) {
-        try {
-          System.load(path + "/" + Environment.getJniLibraryFileName("flussrocksdb"));
-          success = true;
-          break;
-        } catch (final UnsatisfiedLinkError e) {
-          err = e;
+        boolean success = false;
+        UnsatisfiedLinkError err = null;
+        for (final String path : paths) {
+          try {
+            System.load(path + "/" + Environment.getJniLibraryFileName("flussrocksdb"));
+            success = true;
+            break;
+          } catch (final UnsatisfiedLinkError e) {
+            err = e;
+          }
         }
-      }
-      if (!success) {
+        if (!success) {
+          throw err;
+        }
+
+        finishLibraryLoad();
+      } catch (final RuntimeException | Error e) {
         libraryLoaded.set(LibraryState.NOT_LOADED);
-        throw err;
+        throw e;
       }
 
-      finishLibraryLoad();
       return;
     }
 
@@ -140,16 +145,16 @@ public class RocksDB extends RocksObject {
   }
 
   private static void finishLibraryLoad() {
+    version = Version.fromEncodedVersion(version());
+    String ioUringEnabled = null;
     try {
-      version = Version.fromEncodedVersion(version());
-      if (Boolean.parseBoolean(System.getenv("ROCKSDB_IO_URING_ENABLED"))) {
-        setIoUringEnabledJni(true);
-      }
-      libraryLoaded.set(LibraryState.LOADED);
-    } catch (final RuntimeException | Error e) {
-      libraryLoaded.set(LibraryState.NOT_LOADED);
-      throw e;
+      ioUringEnabled = System.getenv("ROCKSDB_IO_URING_ENABLED");
+    } catch (final SecurityException ignored) {
     }
+    if (Boolean.parseBoolean(ioUringEnabled)) {
+      setIoUringEnabledJni(true);
+    }
+    libraryLoaded.set(LibraryState.LOADED);
   }
 
   /**

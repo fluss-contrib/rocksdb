@@ -1074,6 +1074,7 @@ IOStatus PosixRandomAccessFile::MultiRead(FSReadRequest* reqs, size_t num_reqs,
       thread_local_multi_read_io_urings_->Reset(nullptr);
       DeleteIOUring(iu);
 
+      ios.PermitUncheckedError();
       if (err < 0) {
         return IOStatus::IOError(
             "io_uring_submit_and_wait() failed with an error " +

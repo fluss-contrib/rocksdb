@@ -2402,6 +2402,23 @@ LIBURING_SHA256 ?= 56202ad443c50e684dde3692819be3b91bbe003e1c14bf5abfa1197366997
 LIBURING_DOWNLOAD_BASE ?= https://github.com/axboe/liburing/archive/refs/tags
 CURL_SSL_OPTS ?= --tlsv1
 
+JAVA_STATIC_FLAGS = -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD
+JAVA_STATIC_INCLUDES = -I./zlib-$(ZLIB_VER) -I./bzip2-$(BZIP2_VER) -I./snappy-$(SNAPPY_VER) -I./snappy-$(SNAPPY_VER)/build -I./lz4-$(LZ4_VER)/lib -I./zstd-$(ZSTD_VER)/lib -I./zstd-$(ZSTD_VER)/lib/dictBuilder
+ifeq ($(PLATFORM), OS_LINUX)
+ifneq ($(ROCKSDB_JAVA_NO_IO_URING), 1)
+ifneq ($(ROCKSDB_USE_IO_URING), 0)
+JAVA_LIBURING = liburing.a
+JAVA_STATIC_FLAGS += -DROCKSDB_IOURING_PRESENT
+JAVA_STATIC_INCLUDES := -I./liburing-$(LIBURING_VER)/src/include $(JAVA_STATIC_INCLUDES)
+endif
+endif
+endif
+
+ifneq ($(findstring rocksdbjavastatic, $(filter-out rocksdbjavastatic_deps, $(MAKECMDGOALS))),)
+CXXFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
+CFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
+endif
+
 ifeq ($(PLATFORM), OS_MACOSX)
 ifeq (,$(findstring libflussrocksdbjni-osx,$(ROCKSDBJNILIB)))
 ifeq ($(MACHINE),arm64)
@@ -2638,26 +2655,13 @@ ifneq ($(ROCKSDB_JAVA_NO_COMPRESSION), 1)
 JAVA_COMPRESSIONS = libz.a libbz2.a libsnappy.a liblz4.a libzstd.a
 endif
 
-JAVA_STATIC_FLAGS = -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD
-JAVA_STATIC_INCLUDES = -I./zlib-$(ZLIB_VER) -I./bzip2-$(BZIP2_VER) -I./snappy-$(SNAPPY_VER) -I./snappy-$(SNAPPY_VER)/build -I./lz4-$(LZ4_VER)/lib -I./zstd-$(ZSTD_VER)/lib -I./zstd-$(ZSTD_VER)/lib/dictBuilder
 ifeq ($(PLATFORM), OS_LINUX)
 JAVA_STATIC_LDFLAGS += -static-libstdc++ -static-libgcc
-ifneq ($(ROCKSDB_JAVA_NO_IO_URING), 1)
-ifneq ($(ROCKSDB_USE_IO_URING), 0)
-JAVA_LIBURING = liburing.a
-JAVA_STATIC_FLAGS += -DROCKSDB_IOURING_PRESENT
-JAVA_STATIC_INCLUDES := -I./liburing-$(LIBURING_VER)/src/include $(JAVA_STATIC_INCLUDES)
-endif
-endif
 FLUSS_JNI_EXPORT_LDFLAGS = -Wl,--version-script=java/rocksjni/fluss-jni-linux.map
 else ifeq ($(PLATFORM), OS_MACOSX)
 FLUSS_JNI_EXPORT_LDFLAGS = -Wl,-exported_symbols_list,java/rocksjni/fluss-jni-macos.exports
 endif
 
-ifneq ($(findstring rocksdbjavastatic, $(filter-out rocksdbjavastatic_deps, $(MAKECMDGOALS))),)
-CXXFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
-CFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
-endif
 rocksdbjavastatic:
 ifeq ($(JAVA_HOME),)
 	$(error JAVA_HOME is not set)
