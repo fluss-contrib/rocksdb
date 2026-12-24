@@ -5,10 +5,20 @@
 
 package io.github.fluss_contrib.rocksdb;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.util.Map;
 import org.junit.ClassRule;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class FilterTest {
+  private static final int KEYS_PER_BATCH = 2048;
+
+  @Rule public final TemporaryFolder folder = new TemporaryFolder();
 
   @ClassRule
   public static final RocksNativeLibraryResource ROCKS_NATIVE_LIBRARY_RESOURCE =
@@ -34,6 +44,92 @@ public class FilterTest {
         blockConfig.setFilterPolicy(bloomFilter);
         options.setTableFormatConfig(blockConfig);
       }
+    }
+  }
+
+  @Test
+  public void ribbonFilterPolicy() {
+    try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0);
+        final RibbonFilterPolicy hybrid = new RibbonFilterPolicy(10.0, 0);
+        final RibbonFilterPolicy pure = new RibbonFilterPolicy(10.0, -1);
+        final RibbonFilterPolicy otherBits = new RibbonFilterPolicy(9.5)) {
+      assertThat(policy).isEqualTo(hybrid).isNotEqualTo(pure).isNotEqualTo(otherBits);
+      assertThat(policy.hashCode()).isEqualTo(hybrid.hashCode());
+      assertThat(new BlockBasedTableConfig().setFilterPolicy(policy).filterPolicy())
+          .isSameAs(policy);
+    }
+  }
+
+  @Test
+  public void ribbonFilterOnFlush() throws IOException, RocksDBException {
+    final long ribbonFilterSize = flushedFilterSize(-1);
+    final long bloomOnFlushFilterSize = flushedFilterSize(0);
+    assertThat(ribbonFilterSize).isLessThan(bloomOnFlushFilterSize);
+  }
+
+  private long flushedFilterSize(final int bloomBeforeLevel) throws IOException, RocksDBException {
+    try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, bloomBeforeLevel);
+        final Options options = optionsWithFilter(policy);
+        final RocksDB db = RocksDB.open(options, folder.newFolder().getAbsolutePath())) {
+      writeAndFlush(db, "a");
+      final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
+      assertThat(tables).hasSize(1);
+      final TableProperties properties = tables.values().iterator().next();
+      assertRibbonFilterProperties(properties);
+      verifyKeys(db, "a");
+      return properties.getFilterSize();
+    }
+  }
+
+  @Test
+  public void bloomAndRibbonFilters() throws RocksDBException {
+    final String path = folder.getRoot().getAbsolutePath();
+    try (final BloomFilter policy = new BloomFilter(10.0);
+        final Options options = optionsWithFilter(policy);
+        final RocksDB db = RocksDB.open(options, path)) {
+      writeAndFlush(db, "a");
+    }
+    try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, 0);
+        final Options options = optionsWithFilter(policy);
+        final RocksDB db = RocksDB.open(options, path)) {
+      writeAndFlush(db, "b");
+      verifyKeys(db, "a", "b");
+      db.compactRange();
+      final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
+      assertThat(tables).isNotEmpty();
+      tables.values().forEach(FilterTest::assertRibbonFilterProperties);
+      verifyKeys(db, "a", "b");
+    }
+  }
+
+  private static void assertRibbonFilterProperties(final TableProperties properties) {
+    assertThat(properties.getFilterPolicyName()).isEqualTo("ribbonfilter");
+    assertThat(properties.getFilterSize()).isPositive();
+  }
+
+  private static Options optionsWithFilter(final Filter policy) {
+    return new Options().setCreateIfMissing(true).setTableFormatConfig(
+        new BlockBasedTableConfig().setFilterPolicy(policy));
+  }
+
+  private static void writeAndFlush(final RocksDB db, final String suffix) throws RocksDBException {
+    for (int i = 0; i < KEYS_PER_BATCH; i++) {
+      final byte[] key = (i + suffix).getBytes(UTF_8);
+      db.put(key, key);
+    }
+    try (final FlushOptions flush = new FlushOptions().setWaitForFlush(true)) {
+      db.flush(flush);
+    }
+  }
+
+  private static void verifyKeys(final RocksDB db, final String... suffixes)
+      throws RocksDBException {
+    for (int i = 0; i < KEYS_PER_BATCH; i++) {
+      for (final String suffix : suffixes) {
+        final byte[] key = (i + suffix).getBytes(UTF_8);
+        assertThat(db.get(key)).isEqualTo(key);
+      }
+      assertThat(db.get((i + "missing").getBytes(UTF_8))).isNull();
     }
   }
 }

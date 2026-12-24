@@ -127,6 +127,7 @@ set(JAVA_MAIN_CLASSES
   src/main/java/io/github/fluss_contrib/rocksdb/BackupInfo.java
   src/main/java/io/github/fluss_contrib/rocksdb/BlockBasedTableConfig.java
   src/main/java/io/github/fluss_contrib/rocksdb/BloomFilter.java
+  src/main/java/io/github/fluss_contrib/rocksdb/RibbonFilterPolicy.java
   src/main/java/io/github/fluss_contrib/rocksdb/BuiltinComparator.java
   src/main/java/io/github/fluss_contrib/rocksdb/ByteBufferGetStatus.java
   src/main/java/io/github/fluss_contrib/rocksdb/Cache.java
@@ -703,6 +704,7 @@ if(${CMAKE_VERSION} VERSION_LESS "3.11.4")
           io.github.fluss_contrib.rocksdb.BackupEngine
           io.github.fluss_contrib.rocksdb.BlockBasedTableConfig
           io.github.fluss_contrib.rocksdb.BloomFilter
+          io.github.fluss_contrib.rocksdb.RibbonFilterPolicy
           io.github.fluss_contrib.rocksdb.CassandraCompactionFilter
           io.github.fluss_contrib.rocksdb.CassandraValueMergeOperator
           io.github.fluss_contrib.rocksdb.Checkpoint
