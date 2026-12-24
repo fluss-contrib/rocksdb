@@ -776,7 +776,7 @@ bool PosixRandomAccessFile::SubmitReadAsync(
 #endif  // USE_COROUTINES && FOLLY_HAS_LIBURING
 
 IOStatus PosixRandomAccessFile::GetFileSize(uint64_t* result) {
-  struct stat sbuf{};
+  struct stat sbuf {};
   if (fstat(fd_, &sbuf) != 0) {
     *result = 0;
     return IOError("While fstat with fd " + std::to_string(fd_), filename_,
@@ -1071,8 +1071,8 @@ IOStatus PosixRandomAccessFile::MultiRead(FSReadRequest* reqs, size_t num_reqs,
       //
       // NOTE: This is a rare scenario and should not happen in normal cases.
       //       Hence, this should NOT materially impact the performance metrics.
-      DeleteIOUring(iu);
       thread_local_multi_read_io_urings_->Reset(nullptr);
+      DeleteIOUring(iu);
 
       if (err < 0) {
         return IOStatus::IOError(

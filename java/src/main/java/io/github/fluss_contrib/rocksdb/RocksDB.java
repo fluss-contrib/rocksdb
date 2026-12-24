@@ -147,9 +147,9 @@ public class RocksDB extends RocksObject {
   /**
    * Enables or disables io_uring for the process. The default is disabled unless
    * {@code ROCKSDB_IO_URING_ENABLED=true} when the library is loaded.
-   * Set this after {@link #loadLibrary()} and before opening databases, since
-   * already open files retain their original setting. Enabling io_uring does
-   * not require kernel support; reads can fall back to synchronous I/O.
+   * This method is thread-safe. Set the flag after {@link #loadLibrary()}
+   * and before opening databases, since open files retain their original setting.
+   * Enabling io_uring does not require kernel support; reads can fall back to synchronous I/O.
    *
    * @param enabled whether to request io_uring for new files
    */
@@ -159,7 +159,7 @@ public class RocksDB extends RocksObject {
 
   /**
    * Returns the process-wide setting, independently of runtime support.
-   * Call this method only after {@link #loadLibrary()} has completed.
+   * This method is thread-safe once {@link #loadLibrary()} has completed.
    *
    * @return true if io_uring has been requested
    */
@@ -170,7 +170,8 @@ public class RocksDB extends RocksObject {
   /**
    * Probes io_uring by creating and releasing a ring on the calling thread,
    * even when io_uring is disabled. This does not change the process setting.
-   * Call this method only after {@link #loadLibrary()} has completed.
+   * This method is thread-safe once {@link #loadLibrary()} has completed.
+   * It returns {@code false} on non-Linux platforms or in builds without liburing.
    *
    * @return true if this Linux build can create a ring on this thread
    */

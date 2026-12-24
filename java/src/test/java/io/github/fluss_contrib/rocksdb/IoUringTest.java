@@ -80,8 +80,10 @@ public class IoUringTest {
               new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, cfOptions)),
           handles);
     } catch (final RocksDBException e) {
-      if (options.useDirectReads() && e.getMessage() != null
-          && e.getMessage().contains("Invalid argument")) {
+      if (options.useDirectReads() && e.getStatus() != null
+          && e.getStatus().getCode() == Status.Code.InvalidArgument && e.getMessage() != null
+          && (e.getMessage().contains("Direct I/O is not supported")
+              || e.getMessage().contains("Invalid argument"))) {
         assumeNoException("O_DIRECT is unavailable", e);
       }
       throw e;
@@ -93,10 +95,9 @@ public class IoUringTest {
     final File path = new File(dbFolder.getRoot(), enabled ? "enabled" : "disabled");
     final List<ColumnFamilyHandle> handles = new ArrayList<>();
     try (final Statistics statistics = new Statistics();
-         final DBOptions options = new DBOptions()
-                                       .setCreateIfMissing(true)
-                                       .setUseDirectReads(direct)
-                                       .setStatistics(statistics);
+         final DBOptions options =
+             new DBOptions().setCreateIfMissing(true).setUseDirectReads(direct).setStatistics(
+                 statistics);
          final ColumnFamilyOptions cfOptions = new ColumnFamilyOptions();
          final RocksDB db = openDb(options, path, cfOptions, handles);
          final ColumnFamilyHandle handle = handles.get(0);
