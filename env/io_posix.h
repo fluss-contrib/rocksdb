@@ -389,13 +389,21 @@ inline void TsanAnnotateIOUringMemory(struct io_uring* iu) {
       iu->sq.sqes, static_cast<size_t>(kIoUringDepth) * sizeof(io_uring_sqe));
 }
 
+inline void* IOUringInitFailedSentinel() {
+  alignas(struct io_uring) static char sentinel;
+  return &sentinel;
+}
+
 inline void DeleteIOUring(void* p) {
+  if (p == nullptr || p == IOUringInitFailedSentinel()) {
+    return;
+  }
   struct io_uring* iu = static_cast<struct io_uring*>(p);
   io_uring_queue_exit(iu);
   delete iu;
 }
 
-inline struct io_uring* CreateIOUring() {
+inline struct io_uring* CreateIOUring(bool log_failure = true) {
   struct io_uring* new_io_uring = new struct io_uring;
   const unsigned int flags =
       IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN;
@@ -404,9 +412,11 @@ inline struct io_uring* CreateIOUring() {
     ret = io_uring_queue_init(kIoUringDepth, new_io_uring, 0);
   }
   if (ret) {
-    fprintf(stdout, "CreateIOUring failed: %s (errno=%d), thread=%lu\n",
-            errnoStr(-ret).c_str(), -ret,
-            static_cast<unsigned long>(pthread_self()));
+    if (log_failure) {
+      fprintf(stdout, "CreateIOUring failed: %s (errno=%d), thread=%lu\n",
+              errnoStr(-ret).c_str(), -ret,
+              static_cast<unsigned long>(pthread_self()));
+    }
     delete new_io_uring;
     new_io_uring = nullptr;
   } else {

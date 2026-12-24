@@ -62,6 +62,7 @@
 #ifdef OS_LINUX
 #include "env/io_posix.h"
 #endif
+#include "env/io_posix_probe.h"
 #include "env/mock_env.h"
 #include "env/unique_id_gen.h"
 #include "logging/log_buffer.h"
@@ -1858,6 +1859,17 @@ TEST_F(EnvPosixTest, NonAlignedDirectIOMultiReadBeyondFileSize) {
   ROCKSDB_NAMESPACE::SyncPoint::GetInstance()->DisableProcessing();
 }
 
+TEST_F(EnvPosixTest, ProbeIOUringSupport) {
+#if defined(OS_LINUX) && defined(ROCKSDB_IOURING_PRESENT)
+  auto* ring = CreateIOUring(/*log_failure=*/false);
+  const bool supported = ring != nullptr;
+  DeleteIOUring(ring);
+  EXPECT_EQ(supported, ProbeIOUringSupport());
+#else
+  EXPECT_FALSE(ProbeIOUringSupport());
+#endif
+}
+
 #if defined(ROCKSDB_IOURING_PRESENT)
 void GenerateFilesAndRequest(Env* env, const std::string& fname,
                              std::vector<ReadRequest>* ret_reqs,
@@ -1894,7 +1906,44 @@ void GenerateFilesAndRequest(Env* env, const std::string& fname,
   }
 }
 
+TEST_F(EnvPosixTest, MultiReadCachesIOUringInitFailure) {
+  const std::string fname = test::PerThreadDBPath(env_, "testfile");
+  std::vector<std::string> scratches;
+  std::vector<ReadRequest> reqs;
+  GenerateFilesAndRequest(env_, fname, &reqs, &scratches);
+  std::unique_ptr<RandomAccessFile> file;
+  ASSERT_OK(env_->NewRandomAccessFile(fname, &file, EnvOptions()));
+
+  int attempts = 0;
+  auto* sync = SyncPoint::GetInstance();
+  sync->SetCallBack("PosixRandomAccessFile::MultiRead:CreateIOUring",
+                    [&](void* arg) {
+                      ++attempts;
+                      auto** ring = static_cast<struct io_uring**>(arg);
+                      DeleteIOUring(*ring);
+                      *ring = nullptr;
+                    });
+  sync->EnableProcessing();
+  std::thread reader([&]() {
+    for (int i = 0; i < 2; ++i) {
+      ASSERT_OK(file->MultiRead(reqs.data(), reqs.size()));
+      for (const auto& req : reqs) {
+        ASSERT_OK(req.status);
+        ASSERT_EQ(req.result.size(), req.len);
+      }
+    }
+  });
+  reader.join();
+  sync->DisableProcessing();
+  sync->ClearAllCallBacks();
+  ASSERT_EQ(attempts, 1);
+}
+
 TEST_F(EnvPosixTest, MultiReadIOUringError2) {
+  if (!ProbeIOUringSupport()) {
+    ROCKSDB_GTEST_SKIP("io_uring is unavailable");
+    return;
+  }
   // In this test we don't do aligned read, so we can't do direct I/O.
   EnvOptions soptions;
   soptions.use_direct_reads = soptions.use_direct_writes = false;
@@ -1927,10 +1976,19 @@ TEST_F(EnvPosixTest, MultiReadIOUringError2) {
   SyncPoint::GetInstance()->EnableProcessing();
 
   Status s = file->MultiRead(reqs.data(), reqs.size());
-  if (io_uring_submit_and_wait_called) {
-    ASSERT_NOK(s);
-  } else {
-    s.PermitUncheckedError();
+  SyncPoint::GetInstance()->ClearAllCallBacks();
+  ASSERT_NOK(s);
+  ASSERT_TRUE(io_uring_submit_and_wait_called);
+  bool recreated = false;
+  SyncPoint::GetInstance()->SetCallBack(
+      "PosixRandomAccessFile::MultiRead:CreateIOUring", [&](void* arg) {
+        recreated = *static_cast<struct io_uring**>(arg) != nullptr;
+      });
+  ASSERT_OK(file->MultiRead(reqs.data(), reqs.size()));
+  ASSERT_TRUE(recreated);
+  for (const auto& req : reqs) {
+    ASSERT_OK(req.status);
+    ASSERT_EQ(req.result.size(), req.len);
   }
 
   SyncPoint::GetInstance()->DisableProcessing();

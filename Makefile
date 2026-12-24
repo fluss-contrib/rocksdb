@@ -2629,7 +2629,7 @@ liburing.a: liburing-$(LIBURING_VER).tar.gz
 	rm -rf liburing-$(LIBURING_VER)
 	mkdir liburing-$(LIBURING_VER)
 	tar xzf $< -C liburing-$(LIBURING_VER) --strip-components=1
-	cd liburing-$(LIBURING_VER) && ./configure && $(MAKE) -C src CFLAGS='-fPIC -O2 $(ARCHFLAG) ${JAVA_STATIC_DEPS_CCFLAGS} ${EXTRA_CFLAGS}' liburing.a
+	cd liburing-$(LIBURING_VER) && ./configure --cc="$(CC)" && $(MAKE) -C src AR='ar ${EXTRA_ARFLAGS}' CFLAGS='-fPIC -O2 $(ARCHFLAG) ${JAVA_STATIC_DEPS_CCFLAGS} ${EXTRA_CFLAGS}' liburing.a
 	cp liburing-$(LIBURING_VER)/src/liburing.a .
 endif
 

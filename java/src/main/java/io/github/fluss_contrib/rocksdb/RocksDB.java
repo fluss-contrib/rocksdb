@@ -139,7 +139,7 @@ public class RocksDB extends RocksObject {
   private static void finishLibraryLoad() {
     version = Version.fromEncodedVersion(version());
     if (Boolean.parseBoolean(System.getenv("ROCKSDB_IO_URING_ENABLED"))) {
-      setIoUringEnabled(true);
+      setIoUringEnabledJni(true);
     }
     libraryLoaded.set(LibraryState.LOADED);
   }
@@ -159,6 +159,7 @@ public class RocksDB extends RocksObject {
 
   /**
    * Returns the process-wide setting, independently of runtime support.
+   * Call this method only after {@link #loadLibrary()} has completed.
    *
    * @return true if io_uring has been requested
    */
@@ -169,6 +170,7 @@ public class RocksDB extends RocksObject {
   /**
    * Probes io_uring by creating and releasing a ring on the calling thread,
    * even when io_uring is disabled. This does not change the process setting.
+   * Call this method only after {@link #loadLibrary()} has completed.
    *
    * @return true if this Linux build can create a ring on this thread
    */
