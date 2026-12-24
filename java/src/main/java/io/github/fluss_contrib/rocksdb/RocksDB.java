@@ -75,6 +75,9 @@ public class RocksDB extends RocksObject {
         libraryLoaded.set(LibraryState.NOT_LOADED);
         throw new RuntimeException("Unable to load the RocksDB shared library",
             e);
+      } catch (final RuntimeException | Error e) {
+        libraryLoaded.set(LibraryState.NOT_LOADED);
+        throw e;
       }
 
       finishLibraryLoad();
@@ -202,6 +205,9 @@ public class RocksDB extends RocksObject {
           throw new RuntimeException(
               "Exceeded timeout whilst trying to load the RocksDB shared library");
         }
+      }
+      if (libraryLoaded.get() != LibraryState.LOADED) {
+        throw new RuntimeException("Unable to load the RocksDB shared library");
       }
     } catch (final InterruptedException e) {
       // restore interrupted status
