@@ -364,6 +364,9 @@ class PosixFileSystem : public FileSystem {
         }
 #endif
       }
+#if defined(ROCKSDB_IOURING_PRESENT)
+      const bool io_uring_enabled = IsIOUringEnabled();
+#endif
       result->reset(new PosixRandomAccessFile(
           fname, fd, GetLogicalBlockSizeForReadIfNeeded(options, fname, fd),
           options
@@ -373,12 +376,10 @@ class PosixFileSystem : public FileSystem {
 #endif
 #if defined(ROCKSDB_IOURING_PRESENT)
               ,
-          !IsIOUringEnabled() ? nullptr
-                              : thread_local_async_read_io_urings_.get(),
-          !IsIOUringEnabled() ? nullptr
-                              : thread_local_multi_read_io_urings_.get()
+          io_uring_enabled ? thread_local_async_read_io_urings_.get() : nullptr,
+          io_uring_enabled ? thread_local_multi_read_io_urings_.get() : nullptr
 #endif
-              ));
+          ));
     }
     return s;
   }

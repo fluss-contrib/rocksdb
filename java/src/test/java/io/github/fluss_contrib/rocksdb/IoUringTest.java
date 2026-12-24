@@ -82,8 +82,7 @@ public class IoUringTest {
     } catch (final RocksDBException e) {
       if (options.useDirectReads() && e.getStatus() != null
           && e.getStatus().getCode() == Status.Code.InvalidArgument && e.getMessage() != null
-          && (e.getMessage().contains("Direct I/O is not supported")
-              || e.getMessage().contains("Invalid argument"))) {
+          && e.getMessage().contains("Direct I/O is not supported")) {
         assumeNoException("O_DIRECT is unavailable", e);
       }
       throw e;

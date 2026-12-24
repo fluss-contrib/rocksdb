@@ -137,18 +137,25 @@ public class RocksDB extends RocksObject {
   }
 
   private static void finishLibraryLoad() {
-    version = Version.fromEncodedVersion(version());
-    if (Boolean.parseBoolean(System.getenv("ROCKSDB_IO_URING_ENABLED"))) {
-      setIoUringEnabledJni(true);
+    try {
+      version = Version.fromEncodedVersion(version());
+      if (Boolean.parseBoolean(System.getenv("ROCKSDB_IO_URING_ENABLED"))) {
+        setIoUringEnabledJni(true);
+      }
+      libraryLoaded.set(LibraryState.LOADED);
+    } catch (final RuntimeException | Error e) {
+      libraryLoaded.set(LibraryState.NOT_LOADED);
+      throw e;
     }
-    libraryLoaded.set(LibraryState.LOADED);
   }
 
   /**
-   * Enables or disables io_uring for the process. The default is disabled unless
+   * Enables or disables io_uring for the currently loaded native library instance.
+   * The default is disabled unless
    * {@code ROCKSDB_IO_URING_ENABLED=true} when the library is loaded.
    * This method is thread-safe. Set the flag after {@link #loadLibrary()}
    * and before opening databases, since open files retain their original setting.
+   * Disabling io_uring neither releases existing rings nor clears cached initialization failures.
    * Enabling io_uring does not require kernel support; reads can fall back to synchronous I/O.
    *
    * @param enabled whether to request io_uring for new files
@@ -158,7 +165,8 @@ public class RocksDB extends RocksObject {
   }
 
   /**
-   * Returns the process-wide setting, independently of runtime support.
+   * Returns the setting for the currently loaded native library instance,
+   * independently of runtime support or the settings retained by open files.
    * This method is thread-safe once {@link #loadLibrary()} has completed.
    *
    * @return true if io_uring has been requested
@@ -168,8 +176,9 @@ public class RocksDB extends RocksObject {
   }
 
   /**
-   * Probes io_uring by creating and releasing a ring on the calling thread,
-   * even when io_uring is disabled. This does not change the process setting.
+   * Checks only whether the currently loaded native library instance can create a temporary
+   * ring on the calling thread now, even when io_uring is disabled. The probe releases the
+   * ring and does not change the setting or clear cached initialization failures.
    * This method is thread-safe once {@link #loadLibrary()} has completed.
    * It returns {@code false} on non-Linux platforms or in builds without liburing.
    *

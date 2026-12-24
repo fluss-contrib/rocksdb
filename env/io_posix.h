@@ -403,14 +403,20 @@ inline void DeleteIOUring(void* p) {
   delete iu;
 }
 
-inline struct io_uring* CreateIOUring(bool log_failure = true) {
-  struct io_uring* new_io_uring = new struct io_uring;
+template <typename InitFn>
+inline int InitIOUringWithFallback(InitFn init_fn) {
   const unsigned int flags =
       IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN;
-  int ret = io_uring_queue_init(kIoUringDepth, new_io_uring, flags);
-  if (ret == -EINVAL) {
-    ret = io_uring_queue_init(kIoUringDepth, new_io_uring, 0);
-  }
+  const int ret = init_fn(flags);
+  return ret == -EINVAL ? init_fn(0) : ret;
+}
+
+inline struct io_uring* CreateIOUring(bool log_failure = true) {
+  TEST_SYNC_POINT("CreateIOUring:Start");
+  struct io_uring* new_io_uring = new struct io_uring;
+  const int ret = InitIOUringWithFallback([&](unsigned int flags) {
+    return io_uring_queue_init(kIoUringDepth, new_io_uring, flags);
+  });
   if (ret) {
     if (log_failure) {
       fprintf(stdout, "CreateIOUring failed: %s (errno=%d), thread=%lu\n",

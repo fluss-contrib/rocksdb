@@ -111,6 +111,8 @@ jobs:
           test -n "$jar_file"
 
           file "$library" | grep -qi 'x86-64'
+          strings "$library" | grep -F 'CreateIOUring failed' >/dev/null
+          jar tf "$jar_file" | grep -Fx 'LICENSE.liburing' >/dev/null
           max_glibc=$(readelf --version-info "$library" \
             | grep -o 'GLIBC_[0-9.]*' \
             | sort -Vu \
