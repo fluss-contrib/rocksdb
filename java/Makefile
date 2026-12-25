@@ -141,6 +141,7 @@ JAVA_TESTS = \
 	io.github.fluss_contrib.rocksdb.EnvOptionsTest\
 	io.github.fluss_contrib.rocksdb.EventListenerTest\
 	io.github.fluss_contrib.rocksdb.IngestExternalFileOptionsTest\
+	io.github.fluss_contrib.rocksdb.IoUringTest\
 	io.github.fluss_contrib.rocksdb.util.IntComparatorTest\
 	io.github.fluss_contrib.rocksdb.util.JNIComparatorTest\
 	io.github.fluss_contrib.rocksdb.FilterTest\

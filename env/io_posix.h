@@ -389,22 +389,40 @@ inline void TsanAnnotateIOUringMemory(struct io_uring* iu) {
       iu->sq.sqes, static_cast<size_t>(kIoUringDepth) * sizeof(io_uring_sqe));
 }
 
+inline void* IOUringInitFailedSentinel() {
+  alignas(struct io_uring) static char sentinel;
+  return &sentinel;
+}
+
 inline void DeleteIOUring(void* p) {
+  if (p == nullptr || p == IOUringInitFailedSentinel()) {
+    return;
+  }
   struct io_uring* iu = static_cast<struct io_uring*>(p);
   io_uring_queue_exit(iu);
   delete iu;
 }
 
-inline struct io_uring* CreateIOUring() {
+template <typename InitFn>
+inline int InitIOUringWithFallback(InitFn init_fn) {
+  const unsigned int flags =
+      IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN;
+  const int ret = init_fn(flags);
+  return ret == -EINVAL ? init_fn(0) : ret;
+}
+
+inline struct io_uring* CreateIOUring(bool log_failure = true) {
+  TEST_SYNC_POINT("CreateIOUring:Start");
   struct io_uring* new_io_uring = new struct io_uring;
-  unsigned int flags = 0;
-  flags |= IORING_SETUP_SINGLE_ISSUER;
-  flags |= IORING_SETUP_DEFER_TASKRUN;
-  int ret = io_uring_queue_init(kIoUringDepth, new_io_uring, flags);
+  const int ret = InitIOUringWithFallback([&](unsigned int flags) {
+    return io_uring_queue_init(kIoUringDepth, new_io_uring, flags);
+  });
   if (ret) {
-    fprintf(stdout, "CreateIOUring failed: %s (errno=%d), thread=%lu\n",
-            errnoStr(-ret).c_str(), -ret,
-            static_cast<unsigned long>(pthread_self()));
+    if (log_failure) {
+      fprintf(stdout, "CreateIOUring failed: %s (errno=%d), thread=%lu\n",
+              errnoStr(-ret).c_str(), -ret,
+              static_cast<unsigned long>(pthread_self()));
+    }
     delete new_io_uring;
     new_io_uring = nullptr;
   } else {
