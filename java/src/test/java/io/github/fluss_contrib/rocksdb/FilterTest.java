@@ -80,9 +80,9 @@ public class FilterTest {
       verifyKeys(db, "a");
     }
 
-    final long ribbonCompactedSize = filterSize(-1, true);
+    final long hybridCompactedSize = filterSize(0, true);
     final long alwaysBloomCompactedSize = filterSize(Integer.MAX_VALUE, true);
-    assertThat(ribbonCompactedSize).isLessThan(alwaysBloomCompactedSize);
+    assertThat(hybridCompactedSize).isLessThan(alwaysBloomCompactedSize);
   }
 
   private long filterSize(final int bloomBeforeLevel, final boolean compact)
@@ -92,13 +92,14 @@ public class FilterTest {
          final RocksDB db = RocksDB.open(options, folder.newFolder().getAbsolutePath())) {
       writeAndFlush(db, "a");
       if (compact) {
+        writeAndFlush(db, "b");
         db.compactRange();
       }
       final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
       assertThat(tables).hasSize(1);
       final TableProperties properties = tables.values().iterator().next();
       assertRibbonFilterProperties(properties);
-      verifyKeys(db, "a");
+      verifyKeys(db, compact ? new String[] {"a", "b"} : new String[] {"a"});
       return properties.getFilterSize();
     }
   }
@@ -111,15 +112,22 @@ public class FilterTest {
          final RocksDB db = RocksDB.open(options, path)) {
       writeAndFlush(db, "a");
     }
-    try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, 0);
+    try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, -1);
          final Options options = optionsWithFilter(policy);
          final RocksDB db = RocksDB.open(options, path)) {
       writeAndFlush(db, "b");
-      verifyKeys(db, "a", "b");
-      db.compactRange();
       final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
-      assertThat(tables).isNotEmpty();
-      tables.values().forEach(FilterTest::assertRibbonFilterProperties);
+      assertThat(tables).hasSize(2);
+      final TableProperties bloomTable = tableWithFilter(tables, "bloomfilter");
+      final TableProperties ribbonTable = tableWithFilter(tables, "ribbonfilter");
+      assertThat(bloomTable.getFilterSize()).isPositive();
+      assertThat(ribbonTable.getFilterSize()).isPositive().isLessThan(bloomTable.getFilterSize());
+      verifyKeys(db, "a", "b");
+
+      db.compactRange();
+      final Map<String, TableProperties> compactedTables = db.getPropertiesOfAllTables();
+      assertThat(compactedTables).isNotEmpty();
+      compactedTables.values().forEach(FilterTest::assertRibbonFilterProperties);
       verifyKeys(db, "a", "b");
     }
     try (final BloomFilter policy = new BloomFilter(10.0);
@@ -127,6 +135,16 @@ public class FilterTest {
          final RocksDB db = RocksDB.open(options, path)) {
       verifyKeys(db, "a", "b");
     }
+  }
+
+  private static TableProperties tableWithFilter(
+      final Map<String, TableProperties> tables, final String policyName) {
+    for (final TableProperties properties : tables.values()) {
+      if (policyName.equals(properties.getFilterPolicyName())) {
+        return properties;
+      }
+    }
+    throw new AssertionError("No table with filter policy " + policyName);
   }
 
   private static void assertRibbonFilterProperties(final TableProperties properties) {
