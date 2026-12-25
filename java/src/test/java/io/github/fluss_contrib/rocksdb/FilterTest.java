@@ -62,16 +62,38 @@ public class FilterTest {
 
   @Test
   public void ribbonFilterOnFlush() throws IOException, RocksDBException {
-    final long ribbonFilterSize = flushedFilterSize(-1);
-    final long bloomOnFlushFilterSize = flushedFilterSize(0);
+    final long ribbonFilterSize = filterSize(-1, false);
+    final long bloomOnFlushFilterSize = filterSize(0, false);
     assertThat(ribbonFilterSize).isLessThan(bloomOnFlushFilterSize);
   }
 
-  private long flushedFilterSize(final int bloomBeforeLevel) throws IOException, RocksDBException {
+  @Test
+  public void ribbonFilterBoundaryParameters() throws IOException, RocksDBException {
+    try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(0.0, -1);
+         final Options options = optionsWithFilter(policy);
+         final RocksDB db = RocksDB.open(options, folder.newFolder().getAbsolutePath())) {
+      writeAndFlush(db, "a");
+      final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
+      assertThat(tables).hasSize(1);
+      final TableProperties properties = tables.values().iterator().next();
+      assertThat(properties.getFilterSize()).isZero();
+      verifyKeys(db, "a");
+    }
+
+    final long ribbonCompactedSize = filterSize(-1, true);
+    final long alwaysBloomCompactedSize = filterSize(Integer.MAX_VALUE, true);
+    assertThat(ribbonCompactedSize).isLessThan(alwaysBloomCompactedSize);
+  }
+
+  private long filterSize(final int bloomBeforeLevel, final boolean compact)
+      throws IOException, RocksDBException {
     try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, bloomBeforeLevel);
          final Options options = optionsWithFilter(policy);
          final RocksDB db = RocksDB.open(options, folder.newFolder().getAbsolutePath())) {
       writeAndFlush(db, "a");
+      if (compact) {
+        db.compactRange();
+      }
       final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
       assertThat(tables).hasSize(1);
       final TableProperties properties = tables.values().iterator().next();
@@ -98,6 +120,11 @@ public class FilterTest {
       final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
       assertThat(tables).isNotEmpty();
       tables.values().forEach(FilterTest::assertRibbonFilterProperties);
+      verifyKeys(db, "a", "b");
+    }
+    try (final BloomFilter policy = new BloomFilter(10.0);
+         final Options options = optionsWithFilter(policy);
+         final RocksDB db = RocksDB.open(options, path)) {
       verifyKeys(db, "a", "b");
     }
   }

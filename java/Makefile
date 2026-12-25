@@ -12,7 +12,6 @@ NATIVE_JAVA_CLASSES = \
 	io.github.fluss_contrib.rocksdb.BackupEngineOptions\
 	io.github.fluss_contrib.rocksdb.BlockBasedTableConfig\
 	io.github.fluss_contrib.rocksdb.BloomFilter\
-	io.github.fluss_contrib.rocksdb.RibbonFilterPolicy\
 	io.github.fluss_contrib.rocksdb.Checkpoint\
 	io.github.fluss_contrib.rocksdb.ClockCache\
 	io.github.fluss_contrib.rocksdb.Cache\
@@ -61,6 +60,7 @@ NATIVE_JAVA_CLASSES = \
 	io.github.fluss_contrib.rocksdb.ReadOptions\
 	io.github.fluss_contrib.rocksdb.RemoveEmptyValueCompactionFilter\
 	io.github.fluss_contrib.rocksdb.RestoreOptions\
+	io.github.fluss_contrib.rocksdb.RibbonFilterPolicy\
 	io.github.fluss_contrib.rocksdb.RocksCallbackObject\
 	io.github.fluss_contrib.rocksdb.RocksDB\
 	io.github.fluss_contrib.rocksdb.RocksEnv\
