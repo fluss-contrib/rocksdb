@@ -50,9 +50,9 @@ public class FilterTest {
   @Test
   public void ribbonFilterPolicy() {
     try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0);
-        final RibbonFilterPolicy hybrid = new RibbonFilterPolicy(10.0, 0);
-        final RibbonFilterPolicy pure = new RibbonFilterPolicy(10.0, -1);
-        final RibbonFilterPolicy otherBits = new RibbonFilterPolicy(9.5)) {
+         final RibbonFilterPolicy hybrid = new RibbonFilterPolicy(10.0, 0);
+         final RibbonFilterPolicy pure = new RibbonFilterPolicy(10.0, -1);
+         final RibbonFilterPolicy otherBits = new RibbonFilterPolicy(9.5)) {
       assertThat(policy).isEqualTo(hybrid).isNotEqualTo(pure).isNotEqualTo(otherBits);
       assertThat(policy.hashCode()).isEqualTo(hybrid.hashCode());
       assertThat(new BlockBasedTableConfig().setFilterPolicy(policy).filterPolicy())
@@ -69,8 +69,8 @@ public class FilterTest {
 
   private long flushedFilterSize(final int bloomBeforeLevel) throws IOException, RocksDBException {
     try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, bloomBeforeLevel);
-        final Options options = optionsWithFilter(policy);
-        final RocksDB db = RocksDB.open(options, folder.newFolder().getAbsolutePath())) {
+         final Options options = optionsWithFilter(policy);
+         final RocksDB db = RocksDB.open(options, folder.newFolder().getAbsolutePath())) {
       writeAndFlush(db, "a");
       final Map<String, TableProperties> tables = db.getPropertiesOfAllTables();
       assertThat(tables).hasSize(1);
@@ -85,13 +85,13 @@ public class FilterTest {
   public void bloomAndRibbonFilters() throws RocksDBException {
     final String path = folder.getRoot().getAbsolutePath();
     try (final BloomFilter policy = new BloomFilter(10.0);
-        final Options options = optionsWithFilter(policy);
-        final RocksDB db = RocksDB.open(options, path)) {
+         final Options options = optionsWithFilter(policy);
+         final RocksDB db = RocksDB.open(options, path)) {
       writeAndFlush(db, "a");
     }
     try (final RibbonFilterPolicy policy = new RibbonFilterPolicy(10.0, 0);
-        final Options options = optionsWithFilter(policy);
-        final RocksDB db = RocksDB.open(options, path)) {
+         final Options options = optionsWithFilter(policy);
+         final RocksDB db = RocksDB.open(options, path)) {
       writeAndFlush(db, "b");
       verifyKeys(db, "a", "b");
       db.compactRange();
