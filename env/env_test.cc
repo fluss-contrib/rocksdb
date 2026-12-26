@@ -62,6 +62,7 @@
 #ifdef OS_LINUX
 #include "env/io_posix.h"
 #endif
+#include "env/io_posix_probe.h"
 #include "env/mock_env.h"
 #include "env/unique_id_gen.h"
 #include "logging/log_buffer.h"
@@ -1858,6 +1859,17 @@ TEST_F(EnvPosixTest, NonAlignedDirectIOMultiReadBeyondFileSize) {
   ROCKSDB_NAMESPACE::SyncPoint::GetInstance()->DisableProcessing();
 }
 
+TEST_F(EnvPosixTest, ProbeIOUringSupport) {
+#if defined(OS_LINUX) && defined(ROCKSDB_IOURING_PRESENT)
+  auto* ring = CreateIOUring(/*log_failure=*/false);
+  const bool supported = ring != nullptr;
+  DeleteIOUring(ring);
+  EXPECT_EQ(supported, ProbeIOUringSupport());
+#else
+  EXPECT_FALSE(ProbeIOUringSupport());
+#endif
+}
+
 #if defined(ROCKSDB_IOURING_PRESENT)
 void GenerateFilesAndRequest(Env* env, const std::string& fname,
                              std::vector<ReadRequest>* ret_reqs,
@@ -1894,7 +1906,69 @@ void GenerateFilesAndRequest(Env* env, const std::string& fname,
   }
 }
 
+TEST_F(EnvPosixTest, InitIOUringWithFallback) {
+  const unsigned int flags =
+      IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN;
+  const struct {
+    int first;
+    int second;
+    int expected;
+    int calls;
+  } cases[] = {{0, 0, 0, 1},
+               {-EINVAL, 0, 0, 2},
+               {-EPERM, 0, -EPERM, 1},
+               {-ENOMEM, 0, -ENOMEM, 1},
+               {-EINVAL, -EINVAL, -EINVAL, 2}};
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.first);
+    int calls = 0;
+    const int result = InitIOUringWithFallback([&](unsigned int actual_flags) {
+      EXPECT_EQ(actual_flags, calls == 0 ? flags : 0u);
+      return ++calls == 1 ? test.first : test.second;
+    });
+    EXPECT_EQ(result, test.expected);
+    EXPECT_EQ(calls, test.calls);
+  }
+}
+
+TEST_F(EnvPosixTest, MultiReadCachesIOUringInitFailure) {
+  const std::string fname = test::PerThreadDBPath(env_, "testfile");
+  std::vector<std::string> scratches;
+  std::vector<ReadRequest> reqs;
+  GenerateFilesAndRequest(env_, fname, &reqs, &scratches);
+  std::unique_ptr<RandomAccessFile> file;
+  ASSERT_OK(env_->NewRandomAccessFile(fname, &file, EnvOptions()));
+
+  int attempts = 0;
+  auto* sync = SyncPoint::GetInstance();
+  sync->SetCallBack("PosixRandomAccessFile::MultiRead:CreateIOUring",
+                    [&](void* arg) {
+                      ++attempts;
+                      auto** ring = static_cast<struct io_uring**>(arg);
+                      DeleteIOUring(*ring);
+                      *ring = nullptr;
+                    });
+  sync->EnableProcessing();
+  std::thread reader([&]() {
+    for (int i = 0; i < 2; ++i) {
+      ASSERT_OK(file->MultiRead(reqs.data(), reqs.size()));
+      for (const auto& req : reqs) {
+        ASSERT_OK(req.status);
+        ASSERT_EQ(req.result.size(), req.len);
+      }
+    }
+  });
+  reader.join();
+  sync->DisableProcessing();
+  sync->ClearAllCallBacks();
+  ASSERT_EQ(attempts, 1);
+}
+
 TEST_F(EnvPosixTest, MultiReadIOUringError2) {
+  if (!ProbeIOUringSupport()) {
+    ROCKSDB_GTEST_SKIP("io_uring is unavailable");
+    return;
+  }
   // In this test we don't do aligned read, so we can't do direct I/O.
   EnvOptions soptions;
   soptions.use_direct_reads = soptions.use_direct_writes = false;
@@ -1927,10 +2001,19 @@ TEST_F(EnvPosixTest, MultiReadIOUringError2) {
   SyncPoint::GetInstance()->EnableProcessing();
 
   Status s = file->MultiRead(reqs.data(), reqs.size());
-  if (io_uring_submit_and_wait_called) {
-    ASSERT_NOK(s);
-  } else {
-    s.PermitUncheckedError();
+  SyncPoint::GetInstance()->ClearAllCallBacks();
+  ASSERT_NOK(s);
+  ASSERT_TRUE(io_uring_submit_and_wait_called);
+  bool recreated = false;
+  SyncPoint::GetInstance()->SetCallBack(
+      "PosixRandomAccessFile::MultiRead:CreateIOUring", [&](void* arg) {
+        recreated = *static_cast<struct io_uring**>(arg) != nullptr;
+      });
+  ASSERT_OK(file->MultiRead(reqs.data(), reqs.size()));
+  ASSERT_TRUE(recreated);
+  for (const auto& req : reqs) {
+    ASSERT_OK(req.status);
+    ASSERT_EQ(req.result.size(), req.len);
   }
 
   SyncPoint::GetInstance()->DisableProcessing();
@@ -1940,24 +2023,18 @@ TEST_F(EnvPosixTest, SupportedOpsNoAsyncIOOnIOUringInitFailure) {
   // Verify that SupportedOps does not advertise kAsyncIO when CreateIOUring
   // fails on the calling thread.
   auto fs = FileSystem::Default();
-  int64_t supported_ops = 0;
-
-  // Check baseline on the current thread.
-  fs->SupportedOps(supported_ops);
-  bool baseline_has_async =
-      (supported_ops & (1 << FSSupportedOps::kAsyncIO)) != 0;
-
-  if (!baseline_has_async) {
-    // Platform doesn't support io_uring at all, nothing to test.
-    return;
-  }
+  const std::string fname = test::PerThreadDBPath(env_, "async_read");
+  ASSERT_OK(WriteStringToFile(env_, "x", fname));
+  std::unique_ptr<FSRandomAccessFile> file;
+  ASSERT_OK(fs->NewRandomAccessFile(fname, FileOptions(), &file, nullptr));
 
   // Simulate CreateIOUring failure by nullifying the returned pointer.
   // Count how many times CreateIOUring is invoked to verify caching.
   int create_count = 0;
+  SyncPoint::GetInstance()->SetCallBack("CreateIOUring:Start",
+                                        [&](void*) { ++create_count; });
   SyncPoint::GetInstance()->SetCallBack(
-      "PosixFileSystem::SupportedOps:CreateIOUring", [&](void* arg) {
-        ++create_count;
+      "PosixFileSystem::SupportedOps:CreateIOUring", [](void* arg) {
         auto* iu_ptr = static_cast<struct io_uring**>(arg);
         if (*iu_ptr != nullptr) {
           DeleteIOUring(*iu_ptr);
@@ -1976,8 +2053,26 @@ TEST_F(EnvPosixTest, SupportedOpsNoAsyncIOOnIOUringInitFailure) {
     fs->SupportedOps(thread_supported_ops);
     // Second call on the same thread -- cached failure, no retry.
     fs->SupportedOps(thread_supported_ops2);
+    char scratch;
+    FSReadRequest req;
+    req.offset = 0;
+    req.len = 1;
+    req.scratch = &scratch;
+    void* handle = nullptr;
+    IOHandleDeleter deleter;
+    const auto status = file->ReadAsync(
+        req, IOOptions(), [](FSReadRequest&, void*) {}, nullptr, &handle,
+        &deleter, nullptr);
+    req.status.PermitUncheckedError();
+    ASSERT_TRUE(status.IsNotSupported());
+    std::vector<void*> handles;
+    ASSERT_TRUE(fs->Poll(handles, 0).IsNotSupported());
+    ASSERT_OK(fs->AbortIO(handles));
   });
   t.join();
+  SyncPoint::GetInstance()->DisableProcessing();
+  SyncPoint::GetInstance()->ClearAllCallBacks();
+  ASSERT_OK(env_->DeleteFile(fname));
 
   ASSERT_EQ(thread_supported_ops & (1 << FSSupportedOps::kAsyncIO), 0);
   // kFSPrefetch should still be set.
@@ -1987,9 +2082,6 @@ TEST_F(EnvPosixTest, SupportedOpsNoAsyncIOOnIOUringInitFailure) {
   ASSERT_NE(thread_supported_ops2 & (1 << FSSupportedOps::kFSPrefetch), 0);
   // CreateIOUring must have been called exactly once -- not retried.
   ASSERT_EQ(create_count, 1);
-
-  SyncPoint::GetInstance()->DisableProcessing();
-  SyncPoint::GetInstance()->ClearAllCallBacks();
 }
 #ifdef OS_LINUX
 TEST_F(EnvPosixTest, IOUringAddressReuseNoTsanFalsePositive) {

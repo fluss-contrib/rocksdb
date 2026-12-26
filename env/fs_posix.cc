@@ -364,6 +364,9 @@ class PosixFileSystem : public FileSystem {
         }
 #endif
       }
+#if defined(ROCKSDB_IOURING_PRESENT)
+      const bool io_uring_enabled = IsIOUringEnabled();
+#endif
       result->reset(new PosixRandomAccessFile(
           fname, fd, GetLogicalBlockSizeForReadIfNeeded(options, fname, fd),
           options
@@ -373,12 +376,10 @@ class PosixFileSystem : public FileSystem {
 #endif
 #if defined(ROCKSDB_IOURING_PRESENT)
               ,
-          !IsIOUringEnabled() ? nullptr
-                              : thread_local_async_read_io_urings_.get(),
-          !IsIOUringEnabled() ? nullptr
-                              : thread_local_multi_read_io_urings_.get()
+          io_uring_enabled ? thread_local_async_read_io_urings_.get() : nullptr,
+          io_uring_enabled ? thread_local_multi_read_io_urings_.get() : nullptr
 #endif
-              ));
+          ));
     }
     return s;
   }
@@ -1200,7 +1201,7 @@ class PosixFileSystem : public FileSystem {
     }
 
     // Init failed, platform doesn't support io_uring.
-    if (iu == nullptr) {
+    if (iu == nullptr || iu == IOUringInitFailedSentinel()) {
       return IOStatus::NotSupported("Poll");
     }
 
@@ -1259,7 +1260,7 @@ class PosixFileSystem : public FileSystem {
     // Init failed, platform doesn't support io_uring.
     // If Poll is not supported then it didn't submit any request and it should
     // return OK.
-    if (iu == nullptr) {
+    if (iu == nullptr || iu == IOUringInitFailedSentinel()) {
       return IOStatus::OK();
     }
 
@@ -1379,30 +1380,20 @@ class PosixFileSystem : public FileSystem {
   void SupportedOps(int64_t& supported_ops) override {
     supported_ops = 0;
 #if defined(ROCKSDB_IOURING_PRESENT)
-    if (IsIOUringEnabled() && thread_local_async_read_io_urings_) {
+    if (IsIOUringEnabled()) {
       // Eagerly initialize the thread-local io_uring instance to verify that
       // io_uring actually works on the calling thread before advertising
-      // kAsyncIO support. CreateIOUring() can fail per-thread even when the
-      // constructor's one-time probe on the main thread succeeded (e.g. due to
-      // kernel resource limits or flag incompatibilities).
-      static thread_local bool io_uring_init_attempted = false;
+      // kAsyncIO support.
       struct io_uring* iu = static_cast<struct io_uring*>(
           thread_local_async_read_io_urings_->Get());
-      if (iu == nullptr && !io_uring_init_attempted) {
+      if (iu == nullptr) {
         iu = CreateIOUring();
         TEST_SYNC_POINT_CALLBACK("PosixFileSystem::SupportedOps:CreateIOUring",
                                  &iu);
-        if (iu != nullptr) {
-          thread_local_async_read_io_urings_->Reset(iu);
-        } else {
-          fprintf(stdout,
-                  "SupportedOps: failed to init io_uring, disabling async IO "
-                  "support on thread %lu\n",
-                  static_cast<unsigned long>(pthread_self()));
-        }
-        io_uring_init_attempted = true;
+        thread_local_async_read_io_urings_->Reset(
+            iu ? iu : IOUringInitFailedSentinel());
       }
-      if (iu != nullptr) {
+      if (iu != nullptr && iu != IOUringInitFailedSentinel()) {
         supported_ops |= (1 << FSSupportedOps::kAsyncIO);
       }
     }
@@ -1472,14 +1463,8 @@ PosixFileSystem::PosixFileSystem()
       page_size_(getpagesize()),
       allow_non_owner_access_(true) {
 #if defined(ROCKSDB_IOURING_PRESENT)
-  // Test whether IOUring is supported with the same flags that ReadAsync and
-  // MultiRead will use at runtime.
-  struct io_uring* new_io_uring = CreateIOUring();
-  if (new_io_uring != nullptr) {
-    thread_local_async_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
-    thread_local_multi_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
-    DeleteIOUring(new_io_uring);
-  }
+  thread_local_async_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
+  thread_local_multi_read_io_urings_.reset(new ThreadLocalPtr(DeleteIOUring));
 #endif
 }
 

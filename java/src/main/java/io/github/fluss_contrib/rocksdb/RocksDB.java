@@ -58,29 +58,29 @@ public class RocksDB extends RocksObject {
 
     if (libraryLoaded.compareAndSet(LibraryState.NOT_LOADED,
         LibraryState.LOADING)) {
-      final String tmpDir = System.getenv("ROCKSDB_SHAREDLIB_DIR");
-      // loading possibly necessary libraries.
-      for (final CompressionType compressionType : CompressionType.values()) {
-        try {
-          if (compressionType.getLibraryName() != null) {
-            System.loadLibrary(compressionType.getLibraryName());
-          }
-        } catch (final UnsatisfiedLinkError e) {
-          // since it may be optional, we ignore its loading failure here.
-        }
-      }
       try {
+        final String tmpDir = System.getenv("ROCKSDB_SHAREDLIB_DIR");
+        // loading possibly necessary libraries.
+        for (final CompressionType compressionType : CompressionType.values()) {
+          try {
+            if (compressionType.getLibraryName() != null) {
+              System.loadLibrary(compressionType.getLibraryName());
+            }
+          } catch (final UnsatisfiedLinkError e) {
+            // since it may be optional, we ignore its loading failure here.
+          }
+        }
         NativeLibraryLoader.getInstance().loadLibrary(tmpDir);
+        finishLibraryLoad();
       } catch (final IOException e) {
         libraryLoaded.set(LibraryState.NOT_LOADED);
         throw new RuntimeException("Unable to load the RocksDB shared library",
             e);
+      } catch (final RuntimeException | Error e) {
+        libraryLoaded.set(LibraryState.NOT_LOADED);
+        throw e;
       }
 
-      final int encodedVersion = version();
-      version = Version.fromEncodedVersion(encodedVersion);
-
-      libraryLoaded.set(LibraryState.LOADED);
       return;
     }
 
@@ -102,44 +102,98 @@ public class RocksDB extends RocksObject {
 
     if (libraryLoaded.compareAndSet(LibraryState.NOT_LOADED,
         LibraryState.LOADING)) {
-      for (final CompressionType compressionType : CompressionType.values()) {
-        if (compressionType.equals(CompressionType.NO_COMPRESSION)) {
-          continue;
-        }
-        for (final String path : paths) {
-          try {
-            System.load(path + "/" + Environment.getSharedLibraryFileName(
-                compressionType.getLibraryName()));
-            break;
-          } catch (final UnsatisfiedLinkError e) {
-            // since they are optional, we ignore loading fails.
+      try {
+        for (final CompressionType compressionType : CompressionType.values()) {
+          if (compressionType.equals(CompressionType.NO_COMPRESSION)) {
+            continue;
+          }
+          for (final String path : paths) {
+            try {
+              System.load(path + "/"
+                  + Environment.getSharedLibraryFileName(compressionType.getLibraryName()));
+              break;
+            } catch (final UnsatisfiedLinkError e) {
+              // since they are optional, we ignore loading fails.
+            }
           }
         }
-      }
-      boolean success = false;
-      UnsatisfiedLinkError err = null;
-      for (final String path : paths) {
-        try {
-          System.load(path + "/" + Environment.getJniLibraryFileName("flussrocksdb"));
-          success = true;
-          break;
-        } catch (final UnsatisfiedLinkError e) {
-          err = e;
+        boolean success = false;
+        UnsatisfiedLinkError err = null;
+        for (final String path : paths) {
+          try {
+            System.load(path + "/" + Environment.getJniLibraryFileName("flussrocksdb"));
+            success = true;
+            break;
+          } catch (final UnsatisfiedLinkError e) {
+            err = e;
+          }
         }
-      }
-      if (!success) {
+        if (!success) {
+          throw err;
+        }
+
+        finishLibraryLoad();
+      } catch (final RuntimeException | Error e) {
         libraryLoaded.set(LibraryState.NOT_LOADED);
-        throw err;
+        throw e;
       }
 
-      final int encodedVersion = version();
-      version = Version.fromEncodedVersion(encodedVersion);
-
-      libraryLoaded.set(LibraryState.LOADED);
       return;
     }
 
     waitForLibraryToBeLoaded();
+  }
+
+  private static void finishLibraryLoad() {
+    version = Version.fromEncodedVersion(version());
+    String ioUringEnabled = null;
+    try {
+      ioUringEnabled = System.getenv("ROCKSDB_IO_URING_ENABLED");
+    } catch (final SecurityException ignored) {
+    }
+    if (Boolean.parseBoolean(ioUringEnabled)) {
+      setIoUringEnabledJni(true);
+    }
+    libraryLoaded.set(LibraryState.LOADED);
+  }
+
+  /**
+   * Enables or disables io_uring for the currently loaded native library instance.
+   * The default is disabled unless
+   * {@code ROCKSDB_IO_URING_ENABLED=true} when the library is loaded.
+   * This method is thread-safe. Set the flag after {@link #loadLibrary()}
+   * and before opening databases, since open files retain their original setting.
+   * Disabling io_uring neither releases existing rings nor clears cached initialization failures.
+   * Enabling io_uring does not require kernel support; reads can fall back to synchronous I/O.
+   *
+   * @param enabled whether to request io_uring for new files
+   */
+  public static void setIoUringEnabled(final boolean enabled) {
+    setIoUringEnabledJni(enabled);
+  }
+
+  /**
+   * Returns the setting for the currently loaded native library instance,
+   * independently of runtime support or the settings retained by open files.
+   * This method is thread-safe once {@link #loadLibrary()} has completed.
+   *
+   * @return true if io_uring has been requested
+   */
+  public static boolean isIoUringEnabled() {
+    return isIoUringEnabledJni();
+  }
+
+  /**
+   * Checks only whether the currently loaded native library instance can create a temporary
+   * ring on the calling thread now, even when io_uring is disabled. The probe releases the
+   * ring and does not change the setting or clear cached initialization failures.
+   * This method is thread-safe once {@link #loadLibrary()} has completed.
+   * It returns {@code false} on non-Linux platforms or in builds without liburing.
+   *
+   * @return true if this Linux build can create a ring on this thread
+   */
+  public static boolean isIoUringSupported() {
+    return isIoUringSupportedJni();
   }
 
   private static void waitForLibraryToBeLoaded() {
@@ -156,6 +210,9 @@ public class RocksDB extends RocksObject {
           throw new RuntimeException(
               "Exceeded timeout whilst trying to load the RocksDB shared library");
         }
+      }
+      if (libraryLoaded.get() != LibraryState.LOADED) {
+        throw new RuntimeException("Unable to load the RocksDB shared library");
       }
     } catch (final InterruptedException e) {
       // restore interrupted status
@@ -5102,6 +5159,9 @@ public class RocksDB extends RocksObject {
       throws RocksDBException;
 
   private static native int version();
+  private static native void setIoUringEnabledJni(final boolean enabled);
+  private static native boolean isIoUringEnabledJni();
+  private static native boolean isIoUringSupportedJni();
 
   protected DBOptionsInterface<?> options_;
   private static Version version;

@@ -98,6 +98,7 @@ dummy := $(shell (export ROCKSDB_ROOT="$(CURDIR)"; \
                   export COMPILE_WITH_TSAN="$(COMPILE_WITH_TSAN)"; \
                   export COMPILE_WITH_UBSAN="$(COMPILE_WITH_UBSAN)"; \
                   export PORTABLE="$(PORTABLE)"; \
+                  export ROCKSDB_USE_IO_URING="$(if $(filter rocksdbjavastatic%,$(MAKECMDGOALS)),0,$(ROCKSDB_USE_IO_URING))"; \
                   export ROCKSDB_NO_FBCODE="$(ROCKSDB_NO_FBCODE)"; \
                   export USE_CLANG="$(USE_CLANG)"; \
                   export LIB_MODE="$(LIB_MODE)"; \
@@ -1407,10 +1408,11 @@ clean-not-downloaded-rocksjava:
 	cd java && $(MAKE) clean-not-downloaded
 
 clean-ext-libraries-all:
-	rm -rf bzip2* snappy* zlib* lz4* zstd*
+	rm -rf bzip2* snappy* zlib* lz4* zstd* liburing*
 
 clean-ext-libraries-bin:
-	$(FIND) . -maxdepth 1 -type d \( -name bzip2\* -or -name snappy\* -or -name zlib\* -or -name lz4\* -or -name zstd\* \) -prune -exec rm -rf {} \;
+	$(FIND) . -maxdepth 1 -type d \( -name bzip2\* -or -name snappy\* -or -name zlib\* -or -name lz4\* -or -name zstd\* -or -name liburing\* \) -prune -exec rm -rf {} \;
+	rm -f liburing.a
 
 tags:
 	ctags -R .
@@ -2395,7 +2397,27 @@ LZ4_DOWNLOAD_BASE ?= https://github.com/lz4/lz4/archive
 ZSTD_VER ?= 1.5.7
 ZSTD_SHA256 ?= 37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
 ZSTD_DOWNLOAD_BASE ?= https://github.com/facebook/zstd/archive
+LIBURING_VER ?= 2.7
+LIBURING_SHA256 ?= 56202ad443c50e684dde3692819be3b91bbe003e1c14bf5abfa11973669978c1
+LIBURING_DOWNLOAD_BASE ?= https://github.com/axboe/liburing/archive/refs/tags
 CURL_SSL_OPTS ?= --tlsv1
+
+JAVA_STATIC_FLAGS = -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD
+JAVA_STATIC_INCLUDES = -I./zlib-$(ZLIB_VER) -I./bzip2-$(BZIP2_VER) -I./snappy-$(SNAPPY_VER) -I./snappy-$(SNAPPY_VER)/build -I./lz4-$(LZ4_VER)/lib -I./zstd-$(ZSTD_VER)/lib -I./zstd-$(ZSTD_VER)/lib/dictBuilder
+ifeq ($(PLATFORM), OS_LINUX)
+ifneq ($(ROCKSDB_JAVA_NO_IO_URING), 1)
+ifneq ($(ROCKSDB_USE_IO_URING), 0)
+JAVA_LIBURING = liburing.a
+JAVA_STATIC_FLAGS += -DROCKSDB_IOURING_PRESENT
+JAVA_STATIC_INCLUDES := -I./liburing-$(LIBURING_VER)/src/include $(JAVA_STATIC_INCLUDES)
+endif
+endif
+endif
+
+ifneq ($(findstring rocksdbjavastatic, $(filter-out rocksdbjavastatic_deps, $(MAKECMDGOALS))),)
+CXXFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
+CFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
+endif
 
 ifeq ($(PLATFORM), OS_MACOSX)
 ifeq (,$(findstring libflussrocksdbjni-osx,$(ROCKSDBJNILIB)))
@@ -2610,13 +2632,29 @@ libzstd.a: zstd-$(ZSTD_VER).tar.gz
 	cd zstd-$(ZSTD_VER)/lib && DESTDIR=. PREFIX= $(MAKE) CFLAGS='-fPIC -O2 $(ARCHFLAG) ${JAVA_STATIC_DEPS_CCFLAGS} ${EXTRA_CFLAGS}' LDFLAGS='${JAVA_STATIC_DEPS_LDFLAGS} ${EXTRA_LDFLAGS}' libzstd.a
 	cp zstd-$(ZSTD_VER)/lib/libzstd.a .
 
+ifeq ($(PLATFORM), OS_LINUX)
+liburing-$(LIBURING_VER).tar.gz:
+	curl --fail --output $@.tmp --location ${CURL_SSL_OPTS} ${LIBURING_DOWNLOAD_BASE}/$@
+	LIBURING_SHA256_ACTUAL=`$(SHA256_CMD) $@.tmp | cut -d ' ' -f 1`; \
+	if [ "$$LIBURING_SHA256_ACTUAL" != "$(LIBURING_SHA256)" ]; then \
+		echo $@ checksum mismatch, expected=\"$(LIBURING_SHA256)\" actual=\"$$LIBURING_SHA256_ACTUAL\"; \
+		exit 1; \
+	fi
+	mv $@.tmp $@
+
+liburing.a: liburing-$(LIBURING_VER).tar.gz
+	rm -rf liburing-$(LIBURING_VER)
+	mkdir liburing-$(LIBURING_VER)
+	tar xzf $< -C liburing-$(LIBURING_VER) --strip-components=1
+	cd liburing-$(LIBURING_VER) && ./configure --cc="$(CC)" && $(MAKE) -C src AR='$(AR) ${EXTRA_ARFLAGS}' CFLAGS='-fPIC -O2 $(ARCHFLAG) ${JAVA_STATIC_DEPS_CCFLAGS} ${EXTRA_CFLAGS}' liburing.a
+	cp liburing-$(LIBURING_VER)/src/liburing.a .
+endif
+
 # A version of each $(LIB_OBJECTS) compiled with -fPIC and a fixed set of static compression libraries
 ifneq ($(ROCKSDB_JAVA_NO_COMPRESSION), 1)
 JAVA_COMPRESSIONS = libz.a libbz2.a libsnappy.a liblz4.a libzstd.a
 endif
 
-JAVA_STATIC_FLAGS = -DZLIB -DBZIP2 -DSNAPPY -DLZ4 -DZSTD
-JAVA_STATIC_INCLUDES = -I./zlib-$(ZLIB_VER) -I./bzip2-$(BZIP2_VER) -I./snappy-$(SNAPPY_VER) -I./snappy-$(SNAPPY_VER)/build -I./lz4-$(LZ4_VER)/lib -I./zstd-$(ZSTD_VER)/lib -I./zstd-$(ZSTD_VER)/lib/dictBuilder
 ifeq ($(PLATFORM), OS_LINUX)
 JAVA_STATIC_LDFLAGS += -static-libstdc++ -static-libgcc
 FLUSS_JNI_EXPORT_LDFLAGS = -Wl,--version-script=java/rocksjni/fluss-jni-linux.map
@@ -2624,10 +2662,6 @@ else ifeq ($(PLATFORM), OS_MACOSX)
 FLUSS_JNI_EXPORT_LDFLAGS = -Wl,-exported_symbols_list,java/rocksjni/fluss-jni-macos.exports
 endif
 
-ifneq ($(findstring rocksdbjavastatic, $(filter-out rocksdbjavastatic_deps, $(MAKECMDGOALS))),)
-CXXFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
-CFLAGS += $(JAVA_STATIC_FLAGS) $(JAVA_STATIC_INCLUDES)
-endif
 rocksdbjavastatic:
 ifeq ($(JAVA_HOME),)
 	$(error JAVA_HOME is not set)
@@ -2638,14 +2672,14 @@ endif
 	$(MAKE) rocksdbjava_jar
 
 rocksdbjavastaticosx: rocksdbjavastaticosx_archs
-	cd java; $(JAR_CMD)  -cf target/$(ROCKSDB_JAR) HISTORY*.md
+	cd java; $(JAR_CMD)  -cf target/$(ROCKSDB_JAR) HISTORY*.md -C .. LICENSE.liburing
 	cd java/target; $(JAR_CMD) -uf $(ROCKSDB_JAR) libflussrocksdbjni-osx-x86_64.jnilib libflussrocksdbjni-osx-arm64.jnilib
 	cd java/target/classes; $(JAR_CMD) -uf ../$(ROCKSDB_JAR) io/github/fluss_contrib/rocksdb/*.class io/github/fluss_contrib/rocksdb/util/*.class
 	openssl sha1 java/target/$(ROCKSDB_JAR) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_JAR).sha1
 
 rocksdbjavastaticosx_ub: rocksdbjavastaticosx_archs
 	cd java/target; lipo -create -output libflussrocksdbjni-osx.jnilib libflussrocksdbjni-osx-x86_64.jnilib libflussrocksdbjni-osx-arm64.jnilib
-	cd java; $(JAR_CMD)  -cf target/$(ROCKSDB_JAR) HISTORY*.md
+	cd java; $(JAR_CMD)  -cf target/$(ROCKSDB_JAR) HISTORY*.md -C .. LICENSE.liburing
 	cd java/target; $(JAR_CMD) -uf $(ROCKSDB_JAR) libflussrocksdbjni-osx.jnilib
 	cd java/target/classes; $(JAR_CMD) -uf ../$(ROCKSDB_JAR) io/github/fluss_contrib/rocksdb/*.class io/github/fluss_contrib/rocksdb/util/*.class
 	openssl sha1 java/target/$(ROCKSDB_JAR) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_JAR).sha1
@@ -2677,13 +2711,13 @@ rocksdbjavastatic_javalib:
 	$(CXX) $(CXXFLAGS) -I./java/. $(JAVA_INCLUDE) -shared -fPIC \
 	  -o ./java/target/$(ROCKSDBJNILIB) $(ALL_JNI_NATIVE_SOURCES) \
 	  $(LIB_OBJECTS) $(COVERAGEFLAGS) \
-	  $(JAVA_COMPRESSIONS) $(JAVA_STATIC_LDFLAGS) $(FLUSS_JNI_EXPORT_LDFLAGS)
+	  $(JAVA_COMPRESSIONS) $(JAVA_LIBURING) $(JAVA_STATIC_LDFLAGS) $(FLUSS_JNI_EXPORT_LDFLAGS)
 	cd java/target;if [ "$(DEBUG_LEVEL)" == "0" ]; then \
 		strip $(STRIPFLAGS) $(ROCKSDBJNILIB); \
 	fi
 
 rocksdbjava_jar:
-	cd java; $(JAR_CMD)  -cf target/$(ROCKSDB_JAR) HISTORY*.md
+	cd java; $(JAR_CMD)  -cf target/$(ROCKSDB_JAR) HISTORY*.md -C .. LICENSE.liburing
 	cd java/target; $(JAR_CMD) -uf $(ROCKSDB_JAR) $(ROCKSDBJNILIB)
 	cd java/target/classes; $(JAR_CMD) -uf ../$(ROCKSDB_JAR) io/github/fluss_contrib/rocksdb/*.class io/github/fluss_contrib/rocksdb/util/*.class
 	openssl sha1 java/target/$(ROCKSDB_JAR) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_JAR).sha1
@@ -2696,19 +2730,19 @@ rocksdbjava_sources_jar:
 	cd java/src/main/java; $(JAR_CMD) -cf ../../../target/$(ROCKSDB_SOURCES_JAR) io
 	openssl sha1 java/target/$(ROCKSDB_SOURCES_JAR) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_SOURCES_JAR).sha1
 
-rocksdbjavastatic_deps: $(JAVA_COMPRESSIONS)
+rocksdbjavastatic_deps: $(JAVA_COMPRESSIONS) $(JAVA_LIBURING)
 
 rocksdbjavastatic_libobjects: $(LIB_OBJECTS)
 
 rocksdbjavastaticrelease: rocksdbjavastaticosx rocksdbjava_javadocs_jar rocksdbjava_sources_jar
 	cd java/crossbuild && (vagrant destroy -f || true) && vagrant up linux32 && vagrant halt linux32 && vagrant up linux64 && vagrant halt linux64 && vagrant up linux64-musl && vagrant halt linux64-musl
-	cd java; $(JAR_CMD) -cf target/$(ROCKSDB_JAR_ALL) HISTORY*.md
+	cd java; $(JAR_CMD) -cf target/$(ROCKSDB_JAR_ALL) HISTORY*.md -C .. LICENSE.liburing
 	cd java/target; $(JAR_CMD) -uf $(ROCKSDB_JAR_ALL) libflussrocksdbjni-*.so libflussrocksdbjni-*.jnilib
 	cd java/target/classes; $(JAR_CMD) -uf ../$(ROCKSDB_JAR_ALL) io/github/fluss_contrib/rocksdb/*.class io/github/fluss_contrib/rocksdb/util/*.class
 	openssl sha1 java/target/$(ROCKSDB_JAR_ALL) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_JAR_ALL).sha1
 
 rocksdbjavastaticreleasedocker: rocksdbjavastaticosx rocksdbjavastaticdockerx86 rocksdbjavastaticdockerx86_64 rocksdbjavastaticdockerx86musl rocksdbjavastaticdockerx86_64musl rocksdbjava_javadocs_jar rocksdbjava_sources_jar
-	cd java; $(JAR_CMD) -cf target/$(ROCKSDB_JAR_ALL) HISTORY*.md
+	cd java; $(JAR_CMD) -cf target/$(ROCKSDB_JAR_ALL) HISTORY*.md -C .. LICENSE.liburing
 	cd java/target; $(JAR_CMD) -uf $(ROCKSDB_JAR_ALL) libflussrocksdbjni-*.so libflussrocksdbjni-*.jnilib
 	cd java/target/classes; $(JAR_CMD) -uf ../$(ROCKSDB_JAR_ALL) io/github/fluss_contrib/rocksdb/*.class io/github/fluss_contrib/rocksdb/util/*.class
 	openssl sha1 java/target/$(ROCKSDB_JAR_ALL) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_JAR_ALL).sha1
@@ -2793,7 +2827,7 @@ endif
 	$(AM_V_GEN)cd java; $(MAKE) javalib;
 	$(AM_V_at)rm -f ./java/target/$(ROCKSDBJNILIB)
 	$(AM_V_at)$(CXX) $(CXXFLAGS) -I./java/. -I./java/rocksjni $(JAVA_INCLUDE) $(ROCKSDB_PLUGIN_JNI_CXX_INCLUDEFLAGS) -shared -fPIC -o ./java/target/$(ROCKSDBJNILIB) $(ALL_JNI_NATIVE_SOURCES) $(LIB_OBJECTS) $(JAVA_LDFLAGS) $(FLUSS_JNI_EXPORT_LDFLAGS) $(COVERAGEFLAGS)
-	$(AM_V_at)cd java; $(JAR_CMD) -cf target/$(ROCKSDB_JAR) HISTORY*.md
+	$(AM_V_at)cd java; $(JAR_CMD) -cf target/$(ROCKSDB_JAR) HISTORY*.md -C .. LICENSE.liburing
 	$(AM_V_at)cd java/target; $(JAR_CMD) -uf $(ROCKSDB_JAR) $(ROCKSDBJNILIB)
 	$(AM_V_at)cd java/target/classes; $(JAR_CMD) -uf ../$(ROCKSDB_JAR) io/github/fluss_contrib/rocksdb/*.class io/github/fluss_contrib/rocksdb/util/*.class
 	$(AM_V_at)openssl sha1 java/target/$(ROCKSDB_JAR) | sed 's/.*= \([0-9a-f]*\)/\1/' > java/target/$(ROCKSDB_JAR).sha1

@@ -144,9 +144,9 @@ jlong Java_io_github_fluss_1contrib_rocksdb_BlockBasedTableConfig_newTableFactor
       static_cast<bool>(joptimize_filters_for_memory);
   options.use_delta_encoding = static_cast<bool>(juse_delta_encoding);
   if (jfilter_policy_handle > 0) {
-    std::shared_ptr<ROCKSDB_NAMESPACE::FilterPolicy>* pFilterPolicy =
-        reinterpret_cast<std::shared_ptr<ROCKSDB_NAMESPACE::FilterPolicy>*>(
-            jfilter_policy_handle);
+    auto* pFilterPolicy = reinterpret_cast<
+        std::shared_ptr<const ROCKSDB_NAMESPACE::FilterPolicy>*>(
+        jfilter_policy_handle);
     options.filter_policy = *pFilterPolicy;
   }
   options.whole_key_filtering = static_cast<bool>(jwhole_key_filtering);

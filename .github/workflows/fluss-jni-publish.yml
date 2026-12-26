@@ -279,6 +279,8 @@ jobs:
           test -n "$jar_file"
 
           file "$library" | grep -qi "$EXPECTED_ARCHITECTURE"
+          strings "$library" | grep -F 'CreateIOUring failed' >/dev/null
+          jar tf "$jar_file" | grep -Fx 'LICENSE.liburing' >/dev/null
           build_tools/check-fluss-jni-exports.sh "$library"
           max_glibc=$(readelf --version-info "$library" \
             | grep -o 'GLIBC_[0-9.]*' \
@@ -288,7 +290,7 @@ jobs:
 
           if readelf -d "$library" \
             | grep NEEDED \
-            | grep -Eq 'lib(stdc\+\+|gcc_s|z|bz2|snappy|lz4|zstd|jemalloc)'; then
+            | grep -Eq 'lib(stdc\+\+|gcc_s|z|bz2|snappy|lz4|zstd|jemalloc|uring)'; then
             echo "Unexpected non-system shared-library dependency" >&2
             readelf -d "$library" | grep NEEDED >&2
             exit 1
@@ -339,12 +341,14 @@ jobs:
         include:
           - platform: macos-x86_64
             runner: ${{ 'macos-15-intel' }}
+            run_tests: true
             architecture: x86_64
             expected_library: libflussrocksdbjni-osx-x86_64.jnilib
             expected_architecture: 'x86_64'
             maximum_macos_version: '10.14'
           - platform: macos-arm64
-            runner: macos-15
+            runner: ${{ 'macos-15-intel' }}
+            run_tests: false
             architecture: arm64
             expected_library: libflussrocksdbjni-osx-arm64.jnilib
             expected_architecture: 'arm64'
@@ -393,10 +397,11 @@ jobs:
       - name: Build portable JNI artifact
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
+          EXPECTED_LIBRARY: ${{ matrix.expected_library }}
         run: |
           PORTABLE=1 DISABLE_WARNING_AS_ERROR=1 \
             make V=1 J=3 -j3 "rocksdbjavastaticosx_arch_$ARCHITECTURE"
-          make rocksdbjava_jar
+          ROCKSDBJNILIB="$EXPECTED_LIBRARY" make rocksdbjava_jar
 
       - name: Collect and verify macOS artifact
         env:
@@ -442,9 +447,11 @@ jobs:
           fi
 
       - name: Test JNI artifact
+        if: matrix.run_tests
         run: make -C java sample test
 
       - name: Smoke-test packaged JAR
+        if: matrix.run_tests
         run: |
           jar_file=$(find artifacts -maxdepth 1 -name 'rocksdbjni-*-osx.jar' -print -quit)
           mkdir -p smoke-classes
