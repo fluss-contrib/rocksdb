@@ -341,12 +341,14 @@ jobs:
         include:
           - platform: macos-x86_64
             runner: ${{ 'macos-15-intel' }}
+            xcode_version: '16.4.0'
             architecture: x86_64
             expected_library: libflussrocksdbjni-osx-x86_64.jnilib
             expected_architecture: 'x86_64'
             maximum_macos_version: '10.14'
           - platform: macos-arm64
-            runner: macos-15
+            runner: macos-26
+            xcode_version: ''
             architecture: arm64
             expected_library: libflussrocksdbjni-osx-arm64.jnilib
             expected_architecture: 'arm64'
@@ -364,8 +366,9 @@ jobs:
           java-version: '8'
 
       - uses: maxim-lobanov/setup-xcode@v1.6.0
+        if: matrix.xcode_version != ''
         with:
-          xcode-version: 16.4.0
+          xcode-version: ${{ matrix.xcode_version }}
 
       - name: Set up macOS environment
         run: |
