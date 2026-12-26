@@ -23,6 +23,7 @@ export BZIP2_DOWNLOAD_BASE="${BZIP2_DOWNLOAD_BASE:-https://rocksdb-deps.s3.us-we
 export SNAPPY_DOWNLOAD_BASE="${SNAPPY_DOWNLOAD_BASE:-https://rocksdb-deps.s3.us-west-2.amazonaws.com/pkgs/snappy}"
 export LZ4_DOWNLOAD_BASE="${LZ4_DOWNLOAD_BASE:-https://rocksdb-deps.s3.us-west-2.amazonaws.com/pkgs/lz4}"
 export ZSTD_DOWNLOAD_BASE="${ZSTD_DOWNLOAD_BASE:-https://rocksdb-deps.s3.us-west-2.amazonaws.com/pkgs/zstd}"
+export LIBURING_DOWNLOAD_BASE="${LIBURING_DOWNLOAD_BASE:-https://github.com/axboe/liburing/archive/refs/tags}"
 
 # Use scl devtoolset if available
 if hash scl 2>/dev/null; then

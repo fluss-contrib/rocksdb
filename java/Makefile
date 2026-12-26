@@ -60,6 +60,7 @@ NATIVE_JAVA_CLASSES = \
 	io.github.fluss_contrib.rocksdb.ReadOptions\
 	io.github.fluss_contrib.rocksdb.RemoveEmptyValueCompactionFilter\
 	io.github.fluss_contrib.rocksdb.RestoreOptions\
+	io.github.fluss_contrib.rocksdb.RibbonFilterPolicy\
 	io.github.fluss_contrib.rocksdb.RocksCallbackObject\
 	io.github.fluss_contrib.rocksdb.RocksDB\
 	io.github.fluss_contrib.rocksdb.RocksEnv\
@@ -141,6 +142,7 @@ JAVA_TESTS = \
 	io.github.fluss_contrib.rocksdb.EnvOptionsTest\
 	io.github.fluss_contrib.rocksdb.EventListenerTest\
 	io.github.fluss_contrib.rocksdb.IngestExternalFileOptionsTest\
+	io.github.fluss_contrib.rocksdb.IoUringTest\
 	io.github.fluss_contrib.rocksdb.util.IntComparatorTest\
 	io.github.fluss_contrib.rocksdb.util.JNIComparatorTest\
 	io.github.fluss_contrib.rocksdb.FilterTest\

@@ -14,6 +14,7 @@
 
 #include "include/io_github_fluss_contrib_rocksdb_BloomFilter.h"
 #include "include/io_github_fluss_contrib_rocksdb_Filter.h"
+#include "include/io_github_fluss_contrib_rocksdb_RibbonFilterPolicy.h"
 #include "rocksdb/filter_policy.h"
 #include "rocksjni/cplusplus_to_java_convert.h"
 #include "rocksjni/portal.h"
@@ -28,6 +29,22 @@ jlong Java_io_github_fluss_1contrib_rocksdb_BloomFilter_createNewBloomFilter(
   auto* sptr_filter =
       new std::shared_ptr<const ROCKSDB_NAMESPACE::FilterPolicy>(
           ROCKSDB_NAMESPACE::NewBloomFilterPolicy(bits_per_key));
+  return GET_CPLUSPLUS_POINTER(sptr_filter);
+}
+
+/*
+ * Class:     io_github_fluss_contrib_rocksdb_RibbonFilterPolicy
+ * Method:    createNewRibbonFilter
+ * Signature: (DI)J
+ */
+jlong Java_io_github_fluss_1contrib_rocksdb_RibbonFilterPolicy_createNewRibbonFilter(
+    JNIEnv* /*env*/, jclass /*jcls*/, jdouble bloom_equivalent_bits_per_key,
+    jint bloom_before_level) {
+  auto* sptr_filter =
+      new std::shared_ptr<const ROCKSDB_NAMESPACE::FilterPolicy>(
+          ROCKSDB_NAMESPACE::NewRibbonFilterPolicy(
+              bloom_equivalent_bits_per_key,
+              static_cast<int>(bloom_before_level)));
   return GET_CPLUSPLUS_POINTER(sptr_filter);
 }
 

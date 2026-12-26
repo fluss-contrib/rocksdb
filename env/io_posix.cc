@@ -33,6 +33,7 @@
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
 #endif
+#include "env/io_posix_probe.h"
 #include "monitoring/iostats_context_imp.h"
 #include "port/port.h"
 #include "port/stack_trace.h"
@@ -57,6 +58,19 @@
 #endif
 
 namespace ROCKSDB_NAMESPACE {
+
+#if defined(OS_LINUX)
+bool ProbeIOUringSupport() {
+#if defined(ROCKSDB_IOURING_PRESENT)
+  auto* ring = CreateIOUring(/*log_failure=*/false);
+  if (ring != nullptr) {
+    DeleteIOUring(ring);
+    return true;
+  }
+#endif
+  return false;
+}
+#endif
 
 std::string IOErrorMsg(const std::string& context,
                        const std::string& file_name) {
@@ -762,7 +776,7 @@ bool PosixRandomAccessFile::SubmitReadAsync(
 #endif  // USE_COROUTINES && FOLLY_HAS_LIBURING
 
 IOStatus PosixRandomAccessFile::GetFileSize(uint64_t* result) {
-  struct stat sbuf{};
+  struct stat sbuf {};
   if (fstat(fd_, &sbuf) != 0) {
     *result = 0;
     return IOError("While fstat with fd " + std::to_string(fd_), filename_,
@@ -908,15 +922,16 @@ IOStatus PosixRandomAccessFile::MultiRead(FSReadRequest* reqs, size_t num_reqs,
         thread_local_multi_read_io_urings_->Get());
     if (iu == nullptr) {
       iu = CreateIOUring();
-      if (iu != nullptr) {
-        thread_local_multi_read_io_urings_->Reset(iu);
-      }
+      TEST_SYNC_POINT_CALLBACK("PosixRandomAccessFile::MultiRead:CreateIOUring",
+                               &iu);
+      thread_local_multi_read_io_urings_->Reset(
+          iu ? iu : IOUringInitFailedSentinel());
     }
   }
 
   // Init failed, platform doesn't support io_uring. Fall back to
   // serialized reads
-  if (iu == nullptr) {
+  if (iu == nullptr || iu == IOUringInitFailedSentinel()) {
     return FSRandomAccessFile::MultiRead(reqs, num_reqs, options, dbg);
   }
 
@@ -1056,10 +1071,10 @@ IOStatus PosixRandomAccessFile::MultiRead(FSReadRequest* reqs, size_t num_reqs,
       //
       // NOTE: This is a rare scenario and should not happen in normal cases.
       //       Hence, this should NOT materially impact the performance metrics.
-      io_uring_queue_exit(iu);
-      delete iu;
       thread_local_multi_read_io_urings_->Reset(nullptr);
+      DeleteIOUring(iu);
 
+      ios.PermitUncheckedError();
       if (err < 0) {
         return IOStatus::IOError(
             "io_uring_submit_and_wait() failed with an error " +
@@ -1240,14 +1255,13 @@ IOStatus PosixRandomAccessFile::ReadAsync(
         thread_local_async_read_io_urings_->Get());
     if (iu == nullptr) {
       iu = CreateIOUring();
-      if (iu != nullptr) {
-        thread_local_async_read_io_urings_->Reset(iu);
-      }
+      thread_local_async_read_io_urings_->Reset(
+          iu ? iu : IOUringInitFailedSentinel());
     }
   }
 
   // Init failed, platform doesn't support io_uring.
-  if (iu == nullptr) {
+  if (iu == nullptr || iu == IOUringInitFailedSentinel()) {
     return IOStatus::NotSupported("ReadAsync: failed to init io_uring");
   }
 

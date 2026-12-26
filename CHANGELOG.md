@@ -4,6 +4,23 @@ This changelog summarizes engine, Java/JNI API, and runtime compatibility
 changes in published Fluss releases. For changes inherited from RocksDB, see
 the upstream [HISTORY.md](https://github.com/facebook/rocksdb/blob/main/HISTORY.md).
 
+## [v11.8.1-fluss-7] - 2026-12-26
+
+Based on upstream RocksDB
+[v11.8.1](https://github.com/facebook/rocksdb/releases/tag/v11.8.1).
+
+### Added
+
+- Bundle static `liburing` in Linux JNI artifacts, fall back on `EINVAL` from
+  `io_uring`, and defer per-thread initialization. RocksJava exposes
+  `RocksDB.setIoUringEnabled(...)`, `RocksDB.isIoUringEnabled()`, and
+  `RocksDB.isIoUringSupported()`
+  ([#54](https://github.com/fluss-contrib/rocksdb/pull/54)).
+- Expose `RibbonFilterPolicy` in RocksJava for Ribbon and Hybrid Ribbon filters
+  via `BlockBasedTableConfig.setFilterPolicy(Filter)`. Fix the
+  `std::shared_ptr<const FilterPolicy>*` handle cast in `java/rocksjni/table.cc`
+  ([#56](https://github.com/fluss-contrib/rocksdb/pull/56)).
+
 ## [v11.8.1-fluss-6] - 2026-12-03
 
 Based on upstream RocksDB
@@ -81,6 +98,7 @@ Based on upstream RocksDB
   Java/JNI API and failure-safe filtering behavior
   ([#14](https://github.com/fluss-contrib/rocksdb/pull/14)).
 
+[v11.8.1-fluss-7]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-7
 [v11.8.1-fluss-6]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-6
 [v11.8.1-fluss-5]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-5
 [v11.8.1-fluss-4]: https://github.com/fluss-contrib/rocksdb/releases/tag/v11.8.1-fluss-4

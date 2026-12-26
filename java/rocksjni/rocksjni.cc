@@ -11,12 +11,14 @@
 #include <stdlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
 #include <tuple>
 #include <vector>
 
+#include "env/io_posix_probe.h"
 #include "include/io_github_fluss_contrib_rocksdb_RocksDB.h"
 #include "rocksdb/cache.h"
 #include "rocksdb/convenience.h"
@@ -33,6 +35,30 @@
 #ifdef min
 #undef min
 #endif
+
+static std::atomic<bool> g_rocksdb_java_io_uring_enabled{false};
+
+// Statically linked RocksDB sees this hook in the same .so. A separate
+// shared RocksDB cannot resolve it through the JNI-only version script.
+extern "C" bool RocksDbIOUringEnable() {
+  return g_rocksdb_java_io_uring_enabled.load(std::memory_order_relaxed);
+}
+
+void Java_io_github_fluss_1contrib_rocksdb_RocksDB_setIoUringEnabledJni(
+    JNIEnv*, jclass, jboolean enabled) {
+  g_rocksdb_java_io_uring_enabled.store(enabled == JNI_TRUE,
+                                        std::memory_order_relaxed);
+}
+
+jboolean Java_io_github_fluss_1contrib_rocksdb_RocksDB_isIoUringEnabledJni(
+    JNIEnv*, jclass) {
+  return RocksDbIOUringEnable() ? JNI_TRUE : JNI_FALSE;
+}
+
+jboolean Java_io_github_fluss_1contrib_rocksdb_RocksDB_isIoUringSupportedJni(
+    JNIEnv*, jclass) {
+  return ROCKSDB_NAMESPACE::ProbeIOUringSupport() ? JNI_TRUE : JNI_FALSE;
+}
 
 jlong rocksdb_open_helper(
     JNIEnv* env, jlong jopt_handle, jstring jdb_path,
