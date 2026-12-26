@@ -397,10 +397,11 @@ jobs:
       - name: Build portable JNI artifact
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
+          EXPECTED_LIBRARY: ${{ matrix.expected_library }}
         run: |
           PORTABLE=1 DISABLE_WARNING_AS_ERROR=1 \
             make V=1 J=3 -j3 "rocksdbjavastaticosx_arch_$ARCHITECTURE"
-          make rocksdbjava_jar
+          ROCKSDBJNILIB="$EXPECTED_LIBRARY" make rocksdbjava_jar
 
       - name: Collect and verify macOS artifact
         env:
