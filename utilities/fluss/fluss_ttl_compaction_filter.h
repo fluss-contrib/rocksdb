@@ -94,13 +94,15 @@ class FlussTtlCompactionFilter : public CompactionFilter {
     Config(
         StateType state_type, std::size_t timestamp_offset, int64_t ttl,
         int64_t query_time_after_num_entries,
-        std::unique_ptr<ListElementFilterFactory> list_element_filter_factory)
+        std::unique_ptr<ListElementFilterFactory> list_element_filter_factory,
+        int64_t tombstone_retention = 0, int64_t never_expire_timestamp = 0)
         : state_type_(state_type),
           timestamp_offset_(timestamp_offset),
           ttl_(ttl),
           query_time_after_num_entries_(query_time_after_num_entries),
-          list_element_filter_factory_(std::move(list_element_filter_factory)) {
-    }
+          list_element_filter_factory_(std::move(list_element_filter_factory)),
+          tombstone_retention_(tombstone_retention),
+          never_expire_timestamp_(never_expire_timestamp) {}
 
     const StateType state_type_;
     const std::size_t timestamp_offset_;
@@ -108,6 +110,8 @@ class FlussTtlCompactionFilter : public CompactionFilter {
     const int64_t query_time_after_num_entries_;
     const std::unique_ptr<ListElementFilterFactory>
         list_element_filter_factory_;
+    const int64_t tombstone_retention_;
+    const int64_t never_expire_timestamp_;
   };
 
   class ConfigHolder {

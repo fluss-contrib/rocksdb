@@ -265,3 +265,19 @@ Java_io_github_fluss_1contrib_rocksdb_FlussTtlCompactionFilter_configureFlussTtl
       std::shared_ptr<FlussTtlCompactionFilter::ConfigHolder>*>(handle);
   return config_holder->Configure(std::move(config)) ? JNI_TRUE : JNI_FALSE;
 }
+
+jboolean
+Java_io_github_fluss_1contrib_rocksdb_FlussTtlCompactionFilter_configureFlussTtlCompactionFilterWithTombstone(
+    JNIEnv*, jclass, jlong handle, jlong ttl, jlong retention,
+    jlong query_time_after_num_entries, jlong never_expire_timestamp) {
+  if (handle == 0 || ttl <= 0 || retention <= 0 ||
+      query_time_after_num_entries < 0) {
+    return JNI_FALSE;
+  }
+  auto config = std::make_unique<FlussTtlCompactionFilter::Config>(
+      FlussTtlCompactionFilter::Value, 0, ttl, query_time_after_num_entries,
+      nullptr, retention, never_expire_timestamp);
+  auto holder = *reinterpret_cast<
+      std::shared_ptr<FlussTtlCompactionFilter::ConfigHolder>*>(handle);
+  return holder->Configure(std::move(config)) ? JNI_TRUE : JNI_FALSE;
+}

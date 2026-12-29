@@ -41,6 +41,10 @@ public class FlussTtlCompactionFilter extends AbstractCompactionFilter<Slice> {
       int stateType, int timestampOffset, long ttl, long queryTimeAfterNumEntries,
       int fixedElementLength, ListElementFilterFactory listElementFilterFactory);
 
+  private native static boolean configureFlussTtlCompactionFilterWithTombstone(
+      long configHolderHandle, long ttl, long retention, long queryTimeAfterNumEntries,
+      long neverExpireTimestamp);
+
   public interface ListElementFilter {
     /**
      * Gets offset of the first unexpired element in the list.
@@ -63,6 +67,8 @@ public class FlussTtlCompactionFilter extends AbstractCompactionFilter<Slice> {
   }
 
   public static class Config {
+    private final long tombstoneRetention;
+    private final long neverExpireTimestamp;
     final StateType stateType;
     final int timestampOffset;
     final long ttl;
@@ -76,6 +82,16 @@ public class FlussTtlCompactionFilter extends AbstractCompactionFilter<Slice> {
     private Config(StateType stateType, int timestampOffset, long ttl,
         long queryTimeAfterNumEntries, int fixedElementLength,
         ListElementFilterFactory listElementFilterFactory) {
+      this(stateType, timestampOffset, ttl, queryTimeAfterNumEntries, fixedElementLength,
+          listElementFilterFactory, 0, 0);
+    }
+
+    private Config(StateType stateType, int timestampOffset, long ttl,
+        long queryTimeAfterNumEntries, int fixedElementLength,
+        ListElementFilterFactory listElementFilterFactory, long tombstoneRetention,
+        long neverExpireTimestamp) {
+      this.tombstoneRetention = tombstoneRetention;
+      this.neverExpireTimestamp = neverExpireTimestamp;
       this.stateType = stateType;
       this.timestampOffset = timestampOffset;
       this.ttl = ttl;
@@ -93,6 +109,26 @@ public class FlussTtlCompactionFilter extends AbstractCompactionFilter<Slice> {
     @SuppressWarnings("unused")
     public static Config createForValue(long ttl, long queryTimeAfterNumEntries) {
       return createNotList(StateType.Value, 0, ttl, queryTimeAfterNumEntries);
+    }
+
+    /**
+     * Configures Fluss tagged rows: BE64 base timestamp, LE16 schema ID, row bytes.
+     * Expired rows become an eight-byte BE64 expiration marker until retention ends.
+     * This mode uses timestamp offset zero and only filters ordinary values.
+     *
+     * @param ttl positive row lifetime in milliseconds
+     * @param retention positive marker lifetime after expiration in milliseconds
+     * @param queryTimeAfterNumEntries nonnegative time refresh interval
+     * @param neverExpireTimestamp base timestamp denoting a row that never expires
+     * @return the dedicated tagged-row configuration
+     */
+    public static Config createForValueWithTombstone(long ttl, long retention,
+        long queryTimeAfterNumEntries, long neverExpireTimestamp) {
+      if (ttl <= 0 || retention <= 0 || queryTimeAfterNumEntries < 0) {
+        throw new IllegalArgumentException("TTL and retention must be positive; refresh interval must be nonnegative");
+      }
+      return new Config(StateType.Value, 0, ttl, queryTimeAfterNumEntries, -1, null,
+          retention, neverExpireTimestamp);
     }
 
     @SuppressWarnings("unused")
@@ -170,9 +206,12 @@ public class FlussTtlCompactionFilter extends AbstractCompactionFilter<Slice> {
     @SuppressWarnings("WeakerAccess")
     public void configure(Config config) {
       boolean already_configured =
-          !configureFlussTtlCompactionFilter(configHolder.nativeHandle_, config.stateType.ordinal(),
+          !(config.tombstoneRetention > 0
+              ? configureFlussTtlCompactionFilterWithTombstone(configHolder.nativeHandle_, config.ttl,
+                  config.tombstoneRetention, config.queryTimeAfterNumEntries, config.neverExpireTimestamp)
+              : configureFlussTtlCompactionFilter(configHolder.nativeHandle_, config.stateType.ordinal(),
               config.timestampOffset, config.ttl, config.queryTimeAfterNumEntries,
-              config.fixedElementLength, config.listElementFilterFactory);
+              config.fixedElementLength, config.listElementFilterFactory));
       if (already_configured) {
         throw new IllegalStateException("Compaction filter is already configured");
       }

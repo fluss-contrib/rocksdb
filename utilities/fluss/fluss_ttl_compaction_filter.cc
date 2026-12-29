@@ -43,6 +43,40 @@ CompactionFilter::Decision DecideTimestamp(
              : CompactionFilter::Decision::kKeep;
 }
 
+int64_t SaturatingAdd(int64_t timestamp, int64_t increment) {
+  return timestamp > JAVA_MAX_LONG - increment ? JAVA_MAX_LONG
+                                               : timestamp + increment;
+}
+
+CompactionFilter::Decision DecideTombstone(
+    const Slice& value, const FlussTtlCompactionFilter::Config& config,
+    int64_t now, std::string* new_value) {
+  const bool marker = value.size() == TIMESTAMP_BYTE_SIZE;
+  if (!marker && value.size() < TIMESTAMP_BYTE_SIZE + 2) {
+    return CompactionFilter::Decision::kKeep;
+  }
+  const int64_t timestamp = DeserializeTimestamp(value.data(), 0);
+  const int64_t expiration =
+      marker ? timestamp : SaturatingAdd(timestamp, config.ttl_);
+  if (!marker && (timestamp == config.never_expire_timestamp_ ||
+                  expiration == JAVA_MAX_LONG)) {
+    return CompactionFilter::Decision::kKeep;
+  }
+  if (now >= SaturatingAdd(expiration, config.tombstone_retention_)) {
+    return CompactionFilter::Decision::kRemove;
+  }
+  if (marker || now < expiration) {
+    return CompactionFilter::Decision::kKeep;
+  }
+  new_value->resize(TIMESTAMP_BYTE_SIZE);
+  const uint64_t bits = static_cast<uint64_t>(expiration);
+  for (std::size_t i = 0; i < TIMESTAMP_BYTE_SIZE; ++i) {
+    (*new_value)[i] = static_cast<char>(
+        bits >> ((TIMESTAMP_BYTE_SIZE - 1 - i) * BITS_PER_BYTE));
+  }
+  return CompactionFilter::Decision::kChangeValue;
+}
+
 bool ContainsTimestamp(const Slice& value, std::size_t offset) {
   return offset <= value.size() && TIMESTAMP_BYTE_SIZE <= value.size() - offset;
 }
@@ -68,7 +102,11 @@ FlussTtlCompactionFilter::ConfigHolder::~ConfigHolder() {
 
 bool FlussTtlCompactionFilter::ConfigHolder::Configure(
     std::unique_ptr<Config> config) {
-  if (config == nullptr || config->query_time_after_num_entries_ < 0) {
+  if (config == nullptr || config->query_time_after_num_entries_ < 0 ||
+      config->tombstone_retention_ < 0 ||
+      (config->tombstone_retention_ > 0 &&
+       (config->state_type_ != Value || config->timestamp_offset_ != 0 ||
+        config->ttl_ <= 0))) {
     return false;
   }
   const Config* expected = &DisabledConfig();
@@ -193,6 +231,11 @@ CompactionFilter::Decision FlussTtlCompactionFilter::FilterV2(
                            value_type == ValueType::kValue;
   const bool list_entry =
       config_cached_->state_type_ == StateType::List && value_or_merge;
+
+  if (value_state && config_cached_->tombstone_retention_ > 0) {
+    return DecideTombstone(existing_value, *config_cached_, current_timestamp_,
+                           new_value);
+  }
 
   Decision decision = Decision::kKeep;
   if (ContainsTimestamp(existing_value, config_cached_->timestamp_offset_)) {
